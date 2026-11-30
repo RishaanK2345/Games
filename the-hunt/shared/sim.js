@@ -229,21 +229,53 @@ function updateBreaker(dt) {
   B.cd = Math.max(0, B.cd - dt); G.pingT = Math.max(0, (G.pingT || 0) - dt);
   B.levers.forEach((L, i) => { if (L.downT > 0) { L.downT -= dt; if (L.downT <= 0) { L.downT = 0; L.by = null; emit({ t: 'lever', i, down: false }); } } });
 }
-/** a bot survivor answers when someone is holding one lever and the other is free */
+/* Bot survivors and the breaker:
+   - answer: if someone holds a lever or is standing ready at one, the closest free bot within
+     CONFIG.botLeverRange heads to the other lever
+   - start it: a calm bot near the center sometimes walks to a lever and waits there for a partner
+   - at a lever: pull as soon as the other lever is held, or someone is standing ready at it
+   A disguised Entity standing at a lever counts as a partner. Bots fall for it. */
+function leverPartners(s) {   // who counts as "a person" at the breaker: survivors and a disguised Entity
+  return [...G.survivors.filter(a => a !== s && a.alive && !a.inVent), ...(G.monster.disguised && !G.monster.absent ? [G.monster] : [])];
+}
+const leverEngaged = i => G.survivors.some(a => a.alive && !a.human && (a.state === 'toLever' || a.state === 'atLever') && a.leverGoal === i);
 function botBreaker(s, dt, threat) {
-  const B = G.breaker; if (!B || B.cd > 0 || threat) { if (s.state === 'toLever') { s.state = 'wander'; s.think = 0; } return false; }
-  const held = B.levers.findIndex(L => L.downT > 0.6 && L.by !== s.id), free = held < 0 ? -1 : 1 - held;
-  if (s.state !== 'toLever') {
-    if (free < 0 || B.levers[free].downT > 0) return false;
-    const L = B.levers[free]; if (dist2(s.pos, L.stand) > 13) return false;
-    const others = G.survivors.filter(o => o !== s && o.alive && !o.human && o.state === 'toLever'); if (others.length) return false;   // one helper is enough
-    s.state = 'toLever'; s.leverGoal = free; s.path = pathToPoint(s, L.stand);
+  const B = G.breaker, busy = s.state === 'toLever' || s.state === 'atLever';
+  if (!B || B.cd > 0 || threat || s.state === 'flee' || s.state === 'toVent' || s.downT > 0) { if (busy) { s.state = 'wander'; s.think = 0; } return false; }
+  if (!busy) {
+    const ppl = leverPartners(s);
+    let want = -1;
+    for (let i = 0; i < 2; i++) { const o = 1 - i, L = B.levers[i];
+      const someoneAt = (L.downT > 0 && L.by !== s.id) || ppl.some(a => dist2(a.pos, L.stand) < 1.3);
+      if (someoneAt && B.levers[o].downT <= 0 && !leverEngaged(o)) want = o; }
+    if (want >= 0) {   // answer the call, if I'm the closest free bot in range
+      const stand = B.levers[want].stand, d = dist2(s.pos, stand); if (d > CONFIG.botLeverRange) return false;
+      const rivals = G.survivors.filter(a => a !== s && a.alive && !a.human && !a.inVent && a.state !== 'flee' && a.state !== 'toLever' && a.state !== 'atLever' && dist2(a.pos, stand) < d);
+      if (rivals.length) return false;
+    } else {           // nobody's there: maybe start it myself
+      if (leverEngaged(0) || leverEngaged(1) || G.monster.frozen) return false;
+      const k = Math.floor(Math.random() * 2), d = dist2(s.pos, B.levers[k].stand);
+      if (d > CONFIG.botLeverRange * 0.9 || Math.random() > dt * CONFIG.botLeverStart) return false;
+      want = k;
+    }
+    s.state = 'toLever'; s.leverGoal = want; s.waitT = 0; s.path = pathToPoint(s, B.levers[want].stand);
   }
-  const L = B.levers[s.leverGoal];
-  if (free < 0 || L.downT > 0) { s.state = 'wander'; s.think = 0; return false; }
-  if (dist2(s.pos, L.stand) < 0.5) { s.yaw = Math.atan2(-(L.x - s.pos.x), -(L.z - s.pos.z)); pullLever(s, s.leverGoal); s.state = 'wander'; s.think = 1; return true; }
-  const moved = followPath(s, speedOf('walk'), dt); s.mode = moved ? 'walk' : 'idle'; s.moving = moved; s.crouching = false; updateStamina(s, dt);
-  if (!moved) s.path = pathToPoint(s, L.stand);
+  const L = B.levers[s.leverGoal], O = B.levers[1 - s.leverGoal];
+  if (L.downT > 0) { s.state = 'wander'; s.think = 0; return false; }          // someone else took my lever
+  if (s.state === 'toLever') {
+    if (dist2(s.pos, L.stand) > 0.45) {
+      const moved = followPath(s, speedOf('walk'), dt); s.mode = moved ? 'walk' : 'idle'; s.moving = moved; s.crouching = false; updateStamina(s, dt);
+      if (!moved) s.path = pathToPoint(s, L.stand);
+      s.waitT += dt; if (s.waitT > 25) { s.state = 'wander'; s.think = 0; }
+      return true;
+    }
+    s.state = 'atLever'; s.waitT = 0;
+  }
+  // waiting at my lever
+  s.yaw = Math.atan2(-(L.x - s.pos.x), -(L.z - s.pos.z)); s.moving = false; s.mode = 'idle'; s.crouching = false; updateStamina(s, dt); s.waitT += dt;
+  const partner = (O.downT > 0 && O.by !== s.id) || leverPartners(s).some(a => dist2(a.pos, O.stand) < 1.1);
+  if (partner) { pullLever(s, s.leverGoal); s.state = 'wander'; s.think = 1.5; return true; }
+  if (s.waitT > 6) { s.state = 'wander'; s.think = 0; return false; }     // nobody came
   return true;
 }
 function endRound(winner) { G.over = true; G.winner = winner; emit({ t: 'end', winner, time: fmt(CONFIG.roundTime - Math.max(0, G.timeLeft)) }); }

@@ -80,6 +80,8 @@ export const CONFIG = {
   leverHold: 3,            // BREAKER: a pulled lever stays down this long; both down (2 different players) = fire
   breakerCooldown: 30,     //   then it recharges for this long
   pingTime: 3,             //   survivors see the Entity through walls (red dot) this long
+  botLeverRange: 30,       //   bots answer a breaker call from this far (m)
+  botLeverStart: 0.02,     //   chance per second a calm bot in range starts a breaker attempt itself
   spawnSpread: 3,          // survivors spawn at least this many cells apart
   spawnSafe: 4,            // ...and the Entity at least this many cells from every survivor
   sanityRecover: 1,        // sanity time drained per second once you're out

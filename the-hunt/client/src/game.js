@@ -714,7 +714,9 @@ function drawVentFX(dt,t,host){
   // grates swing open briefly when someone goes in or out
   for(const v of G.vents){ if(v.broken){ v.ripAnim+=dt; const hg=v.mesh.userData.hinge, q=clamp(v.ripAnim/0.55,0,1); hg.visible=true; hg.position.set(0.05*q,0.61*(1-q)+0.035*q,0.012+0.35*q); hg.rotation.set(-Math.PI/2*q-Math.sin(q*Math.PI)*0.8,0,q*0.35); continue; }
     v.openT=Math.max(0,v.openT-dt); v.open+=((v.openT>0?1:0)-v.open)*Math.min(1,dt*10); v.mesh.userData.hinge.rotation.x=-v.open*1.25; v.mesh.userData.hinge.visible=!(v.occupant&&v.occupant===host); }
-  const VL=ventLimits(), p=G.player, ins=(host===p&&!p.isMonster)?clamp((p.sanity-0.4*VL.death)/(0.6*VL.death),0,1):0; G.insane=ins;
+  // the madness effect only builds up inside a vent; once you're out it clears within about half a second
+  const VL=ventLimits(), p=G.player, raw=(host===p&&!p.isMonster)?clamp((p.sanity-0.4*VL.death)/(0.6*VL.death),0,1):0;
+  G.insane=(host===p&&p.inVent)?raw:Math.min(raw,Math.max(0,(G.insane||0)-dt*2.2)); const ins=G.insane;
   // smilers creeping up the duct behind you
   if(G.duct){ const k=clamp((p.sanity-(VL.warn+VL.k))/(VL.death-VL.warn-VL.k),0,1);
     G.duct.userData.smilers.forEach((sp,i)=>{ const on=p.sanity>=VL.warn+(1+i*2.5)*VL.k; sp.visible=on;
@@ -1766,6 +1768,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   pauseGame:{get:()=>pauseGame,configurable:true},
   pickAnomaly:{get:()=>pickAnomaly,configurable:true},
   pickEntity:{get:()=>pickEntity,configurable:true},
+  placePingDot:{get:()=>placePingDot,configurable:true},
   placeWall:{get:()=>placeWall,configurable:true},
   playerName:{get:()=>playerName,configurable:true},
   pointBlocked:{get:()=>pointBlocked,configurable:true},
