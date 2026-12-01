@@ -522,12 +522,14 @@ function animateEntity(m,dt,t){
   SM(u.hips.position,'y',1.55-cr*0.6,R);
   u.legs.forEach((L,i)=>{ const p=ph+(i?Math.PI:0), s=Math.sin(p), lift=Math.max(0,Math.sin(p+1.3));
     SM(L.th.pv.rotation,'x',0.6+s*0.42*w+cr*0.6,R); SM(L.sh.pv.rotation,'x',-1.3-lift*0.6*w-cr*0.7,R); SM(L.ft.pv.rotation,'x',0.9-s*0.22*w+lift*0.35*w+cr*0.35,R); });
-  // arms: heavy and lagging; raise and reach when hunting; one sweeps across on a swipe
-  u.arms.forEach((A,i)=>{ const sa=Math.sin(ph+(i?0:Math.PI)-0.7)*w, sw=(atk&&atk.type==='swipe'&&atk.side===A.side)?aS:0;
-    SM(A.up.pv.rotation,'x',A.up.base+sa*0.16+(hunt?0.95:0)+Math.sin(t*0.9+i*2)*0.03+sw*1.1+rip*1.25,(sw||rip)?Rh:Rs);
-    SM(A.up.pv.rotation,'z',A.side*(0.15+(hunt?0.28:0))+(sw?A.side*(0.9-atk.q*1.7):0),sw?Rh:Rs);
-    SM(A.fo.pv.rotation,'x',-0.25-(hunt?0.6:0)+Math.max(0,sa)*0.12-sw*0.3-rip*0.35,rip?Rh:Rs); SM(A.ex.pv.rotation,'x',0.35-(hunt?0.35:0),Rs);
-    A.fingers.forEach((F,k)=>{ SM(F.a.pv.rotation,'x',0.25-(hunt?0.3:0)+Math.sin(t*(2.6+k*0.7)+i)*0.09-sw*0.4+(grab?0.7:0),R); SM(F.b.pv.rotation,'x',0.45+Math.sin(t*(3.3+k*0.9)+i*1.7)*0.1,R); }); });
+  // arms: hang and drag when slow; when it runs they stretch straight out in front, claws grasping (matches its own view)
+  if(u.reach===undefined) u.reach=0; SM(u,'reach',(!m.frozen&&(hunt||v>3.9))?1:0,1-Math.exp(-6*dt)); const rc=u.reach||0;
+  u.arms.forEach((A,i)=>{ const sa=Math.sin(ph+(i?0:Math.PI)-0.7)*w, sw=(atk&&atk.type==='swipe'&&atk.side===A.side)?aS:0, sw2=sw*(1-rc*0.6), rp=rip*(1-rc*0.75);
+    SM(A.up.pv.rotation,'x',A.up.base+sa*0.16*(1-rc*0.6)+rc*1.12+Math.sin(t*0.9+i*2)*0.03+sw2*1.1+rp*1.25,(sw||rip)?Rh:Rs);
+    SM(A.up.pv.rotation,'z',A.side*(0.15+rc*0.08)+(sw?A.side*(0.9-atk.q*1.7):0),sw?Rh:Rs);
+    SM(A.fo.pv.rotation,'x',-0.25+rc*0.3+Math.max(0,sa)*0.12*(1-rc)-sw*0.3-rip*0.35,rip?Rh:Rs); SM(A.ex.pv.rotation,'x',0.35-rc*0.25,Rs);
+    const clutch=rc*(0.5+0.5*Math.sin(t*5.5+i*1.9));   // claws open and snap shut as it reaches
+    A.fingers.forEach((F,k)=>{ SM(F.a.pv.rotation,'x',0.25-rc*0.45+clutch*0.55+Math.sin(t*(2.6+k*0.7)+i)*0.09-sw*0.4+(grab?0.7:0),R); SM(F.b.pv.rotation,'x',0.45+clutch*0.35+Math.sin(t*(3.3+k*0.9)+i*1.7)*0.1,R); }); });
   // spine: slow breathing, slight sway with the stride
   u.spine.forEach((s,k)=>{ SM(s.pv.rotation,'x',s.base+Math.sin(t*1.3-k*0.5)*0.015+(hunt?-0.04:0),Rs); SM(s.pv.rotation,'z',Math.sin(ph-k*0.3)*0.025*w-(m.lean||0)*0.07,Rs); });
   if(u.neck&&u.neck[0]) SM(u.neck[0].pv.rotation,'x',u.neck[0].base-(atk&&atk.type==='bite'?aS*0.55:0),Rh);   // neck lunges on a bite
