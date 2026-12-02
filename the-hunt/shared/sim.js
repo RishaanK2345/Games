@@ -124,7 +124,7 @@ export function step(W, dt) {
   const m = W.monster; const wasFrozen = m.frozen; m.frozen = W.elapsed < CONFIG.freezeTime;
   if (wasFrozen && !m.frozen) emit({ t: 'unfreeze', ab: m.ability });
   m.pounceT = Math.max(0, (m.pounceT || 0) - dt);
-  for (const s of W.survivors) { s.downT = Math.max(0, (s.downT || 0) - dt); s.pushCD = Math.max(0, (s.pushCD || 0) - dt); }
+  for (const s of W.survivors) { s.downT = Math.max(0, (s.downT || 0) - dt); s.pushCD = Math.max(0, (s.pushCD || 0) - dt); if (!m.frozen) updateCamp(s, dt); }
   updateMimic(m, dt); m.cooldown = Math.max(0, m.cooldown - dt); m.biteCD = Math.max(0, m.biteCD - dt); m.ripCD = Math.max(0, m.ripCD - dt); m.ripT = Math.max(0, m.ripT - dt);
   m.atkLock = Math.max(0, m.atkLock - dt); m.swipeCD = Math.max(0, m.swipeCD - dt); updateBurst(m, dt);
   // real players: apply what they sent (movement is checked, not trusted)
@@ -326,6 +326,13 @@ function doAction(a, act) {
 export function ventSideOK(a, v) {
   return (a.pos.x - v.px) * v.nx + (a.pos.z - v.pz) * v.nz > 0.05 && los(a.pos.x, a.pos.z, v.front.x, v.front.z);
 }
+/** camping: a survivor who stays within CONFIG.campRadius for CONFIG.campTime is revealed to the Entity until they leave that circle */
+function updateCamp(s, dt) {
+  if (!s.alive) { s.campT = 0; s.camped = false; return; }
+  if (!s.campAt || dist2(s.pos, s.campAt) > CONFIG.campRadius) { s.campAt = { x: s.pos.x, z: s.pos.z }; s.campT = 0; s.camped = false; return; }
+  s.campT = (s.campT || 0) + dt;
+  if (!s.camped && s.campT >= CONFIG.campTime) { s.camped = true; emit({ t: 'camp', id: s.id }); }
+}
 /** final stretch of the round: the vent meter shrinks to CONFIG.lateVentTime seconds */
 export const lateRound = () => G.timeLeft <= CONFIG.redTime;
 /** vent meter thresholds right now (warning, smilers appear, death), scaled down in the final 30 s */
@@ -379,12 +386,12 @@ export function isDark(p) { if (G && G.allDarkT > 0) return true;   // BLACKOUT 
 /* =====================================================================
    BOT SURVIVOR AI  (fills empty slots)
    ===================================================================== */
-function wanderPath(s) {
+function wanderPath(s, away) {   // away: a point to end up well clear of (used to break up camping)
   // prefer spots away from the other survivors so the group spreads out
   const [sx, sy] = cellOf(s.pos), res = bfs(MAP, sx, sy), N = MAP.N, others = G.survivors.filter(o => o !== s && o.alive).map(o => cellOf(o.pos));
   let best = -1, bs = -1e9;
-  for (let i = 0; i < res.dist.length; i++) { const d = res.dist[i]; if (d < 3 || d > 10) continue;
-    const x = i % N, y = (i / N) | 0; let near = 99; for (const [ox, oy] of others) near = Math.min(near, Math.abs(ox - x) + Math.abs(oy - y));
+  for (let i = 0; i < res.dist.length; i++) { const d = res.dist[i]; if (d < 3 || d > (away ? 16 : 10)) continue;
+    const x = i % N, y = (i / N) | 0; if (away && dist2({ x: (x + 0.5) * MAP.S, z: (y + 0.5) * MAP.S }, away) < CONFIG.campRadius + 4) continue; let near = 99; for (const [ox, oy] of others) near = Math.min(near, Math.abs(ox - x) + Math.abs(oy - y));
     const sc = Math.min(near, 6) * 1.2 + Math.random() * 4; if (sc > bs) { bs = sc; best = i; } }
   return best < 0 ? [] : pathFrom(MAP, res, sx, sy, best);
 }
@@ -432,6 +439,8 @@ function updateBotSurvivor(s, dt) {
     else if (dist2(s.pos, v.front) < 0.7) { enterVent(s, v); s.hideT = 0; s.calmT = 0; s.state = 'hiding'; return; }
   }
   if (botBreaker(s, dt, threat)) return;
+  // don't sit in one spot long enough to get revealed
+  if (!s.inVent && (s.state === 'idle' || s.state === 'wander') && s.campT > CONFIG.campWarn - 4 && s.campNudge !== s.campAt) { s.campNudge = s.campAt; s.state = 'wander'; s.path = wanderPath(s, s.campAt); s.think = 12; }
   s.think -= dt;
   if (s.state !== 'toVent' && (s.think <= 0 || (s.state === 'wander' && !s.path.length))) {
     if (s.state === 'flee') { s.path = fleePath(s); s.think = 0.5; }
@@ -479,6 +488,7 @@ function perceive(m) {
   m.sees = false;
   if (m.state === 'chase' && !m.lostHandled && m.lastSeen) { m.lostHandled = true;   // just lost sight: cut them off where they were heading
     if (m.predDir) for (let k = 4; k >= 1; k--) { const px = m.lastSeen.x + m.predDir.x * k, pz = m.lastSeen.z + m.predDir.z * k; if (!pointBlocked(px, pz, 0.4) && los(m.lastSeen.x, m.lastSeen.z, px, pz, 0.3)) { m.goal = { x: px, z: pz }; m.repathT = 0; m.path = []; break; } } }
+  if (!heard) { let cd = 1e9; for (const s of G.survivors) if (s.alive && s.camped) { const d = dist2(m.pos, s.pos); if (d < cd) { cd = d; heard = s; } } }   // a revealed camper counts as a sound
   if (heard) { const g = { x: heard.pos.x, z: heard.pos.z }; if (!m.goal || dist2(g, m.goal) > 2.5) { m.goal = g; m.repathT = 0; } if (m.state !== 'chase') m.state = 'investigate'; m.infoT = 0; return; }
   m.infoT += 0.1;
 }
@@ -697,7 +707,7 @@ export function snapshot(W) {
   return {
     tl: r2(W.timeLeft), el: r2(W.elapsed),
     s: W.survivors.map(s => [s.id, r2(s.pos.x), r2(s.pos.z), r2(s.yaw), r2(s.pitch), s.mode, s.moving ? 1 : 0, s.crouching ? 1 : 0, r2(s.leanOff || 0), s.alive ? 1 : 0,
-      s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0)]),
+      s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0), r2(s.campT || 0)]),
     m: { x: r2(m.pos.x), z: r2(m.pos.z), yaw: r2(m.yaw), pitch: r2(m.pitch), lean: r2(m.lean || 0), leanOff: r2(m.leanOff || 0), mode: m.mode, moving: m.moving ? 1 : 0, crouching: m.crouching ? 1 : 0, state: m.state,
       disguised: m.disguised ? 1 : 0, look: m.look, revealT: r2(m.revealT), burstT: r2(m.burstT), burstCD: r2(m.burstCD), mimicCD: r2(m.mimicCD), biteCD: r2(m.biteCD),
       swipeCD: r2(m.swipeCD), pounceT: r2(m.pounceT || 0), ripCD: r2(m.ripCD), ripT: r2(m.ripT), cooldown: r2(m.cooldown), atkLock: r2(m.atkLock), frozen: m.frozen ? 1 : 0, ability: m.ability, seen: m.seen },

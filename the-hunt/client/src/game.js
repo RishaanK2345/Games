@@ -880,8 +880,10 @@ function edgeTurn(dt){
 function survivorControls(p){
   if(!p.alive) return '[←] [→] switch who you spectate (the Entity too)';
   const late=lateRound();
-  if(p.inVent) return '[E] climb out  ·  [Hold 1] look back';
   if(p.downT>0) return 'KNOCKED DOWN';
+  if(p.camped) return 'THE ENTITY CAN SEE WHERE YOU ARE: move '+CONFIG.campRadius+'m away';
+  if((p.campT||0)>CONFIG.campWarn) return 'Staying still: revealed in '+Math.ceil(CONFIG.campTime-p.campT)+'s unless you move '+CONFIG.campRadius+'m';
+  if(p.inVent) return '[E] climb out  ·  [Hold 1] look back';
   return [p.exhausted?'[Shift] sprint '+Math.ceil(p.exhaustT||0)+'s':'[Shift] sprint','[C] crouch',p.pushCD>0?'[F] shove '+Math.ceil(p.pushCD)+'s':'[F] shove','[Space+A/D] lean','[Hold 1] look back',late?'[E] vent ('+CONFIG.lateVentTime+'s limit)':'[E] vent'].join('  ·  ');
 }
 function updateLookUI(){
@@ -963,8 +965,8 @@ function netUpdate(dt){
 function applySnapshot(S){
   const p=G.player; G.timeLeft=S.tl; G.elapsed=S.el; G.snapEl=S.el; G.snapAt=performance.now();
   for(const r of S.s){ const a=agentById(G,r[0]); if(!a) continue;
-    const [,x,z,yaw,pitch,mode,moving,cr,leanOff,alive,vent,st,ex,san,exT,lean,lv,down,pcd]=r;
-    a.stamina=st; a.exhausted=!!ex; a.sanity=san; a.exhaustT=exT; a.lateVent=lv; a.downT=down; a.pushCD=pcd;
+    const [,x,z,yaw,pitch,mode,moving,cr,leanOff,alive,vent,st,ex,san,exT,lean,lv,down,pcd,camp]=r;
+    a.campT=camp||0; a.camped=a.campT>=CONFIG.campTime; a.stamina=st; a.exhausted=!!ex; a.sanity=san; a.exhaustT=exT; a.lateVent=lv; a.downT=down; a.pushCD=pcd;
     const v=vent>=0?G.vents[vent]:null; if(a.inVent!==v){ if(a.inVent&&a.inVent.occupant===a) a.inVent.occupant=null; a.inVent=v; if(v) v.occupant=a; }
     if(a===p) continue;   // your own movement is predicted locally
     a.net={x,z,yaw}; if(!a.alive||a.inVent){ a.pos.x=x; a.pos.z=z; } a.pitch=pitch; a.mode=mode; a.moving=!!moving; a.crouching=!!cr; a.leanOff=leanOff; a.lean=lean||0; }
@@ -1292,6 +1294,8 @@ function handleEvent(e){
     case 'ping': { const B=G.breaker; if(B&&G.net){ B.cd=CONFIG.breakerCooldown; B.levers.forEach(L=>{ L.downT=0; L.by=null; }); }
       G.pingT=CONFIG.pingTime; SFX.ping(p.isMonster?null:m.pos.x,m.pos.z);
       if(p.isMonster) showMsg('THEY KNOW WHERE YOU ARE',2); break; }
+    case 'camp': if(me(a)){ showMsg('YOU STAYED TOO LONG. IT KNOWS WHERE YOU ARE.',2.5); SFX.sting(); }
+      else if(p.isMonster){ showMsg((a?a.name.toUpperCase():'SOMEONE')+' IS HIDING. MARKED.',1.8); SFX.ping(null); } break;
     case 'ventKick': if(me(a)){ showMsg('THE VENT SPITS YOU OUT',2); G.flash=Math.max(G.flash,0.25); } break;
     case 'smilers': if(me(a)&&!G.jump){ G.jump={t:0,s:a}; SFX.scream(); } break;
     case 'caught': onCaught(e); break;
@@ -1518,7 +1522,16 @@ function drawBreaker(dt){
   u.lamp.material.color.setHex(B.cd>0?0xff3020:(B.levers.some(L=>L.downT>0)&&Math.sin(performance.now()/90)>0?0xffd040:0x40ff60));
 }
 /** the ping: a red dot on the Entity, visible through walls, for survivors (and spectators) */
+function drawCampMarks(){   // the Entity sees revealed campers as red pulsing marks, through walls
+  if(!G||G.over) return; const p=G.player, watching=p.isMonster||(!p.alive&&G.spectate===ENTITY_ID); if(!watching) return;
+  camera.updateMatrixWorld(); const pulse=0.6+0.4*Math.sin(G.elapsed*6);
+  for(const s of G.survivors){ if(!s.alive||!s.camped) continue;
+    const v=new THREE.Vector3(s.pos.x,1.2,s.pos.z).project(camera); let x=(v.x*0.5+0.5)*ov.width, y=(-v.y*0.5+0.5)*ov.height;
+    if(v.z>1){ x=ov.width-x; y=ov.height-24; } x=clamp(x,16,ov.width-16); y=clamp(y,16,ov.height-16);
+    ovg.save(); ovg.globalAlpha=pulse; ovg.fillStyle='#d01010'; ovg.shadowColor='#ff2020'; ovg.shadowBlur=14; ovg.beginPath(); ovg.arc(x,y,7,0,Math.PI*2); ovg.fill(); ovg.restore(); }
+}
 function placePingDot(){
+  drawCampMarks();
   if(!G) return; const dot=$('pingDot'), show=G.pingT>0&&!G.player.isMonster&&!G.over&&!G.monster.absent&&G.spectate!==ENTITY_ID;
   dot.classList.toggle('hidden',!show); if(!show) return;
   camera.updateMatrixWorld(); const v=new THREE.Vector3(G.monster.pos.x,1.6,G.monster.pos.z).project(camera), behind=v.z>1;
@@ -1710,6 +1723,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   drainEvents:{get:()=>drainEvents,configurable:true},
   draw:{get:()=>draw,configurable:true},
   drawBreaker:{get:()=>drawBreaker,configurable:true},
+  drawCampMarks:{get:()=>drawCampMarks,configurable:true},
   drawVentFX:{get:()=>drawVentFX,configurable:true},
   edgeTurn:{get:()=>edgeTurn,configurable:true},
   endRound:{get:()=>endRound,configurable:true},

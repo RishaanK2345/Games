@@ -72,14 +72,17 @@ export const CONFIG = {
   pounceRange: 2.2,        // Mimic: attacking while disguised = instant unveil + bite with this reach
   pounceTime: 1.5,         // any unveil gives a burst this long...
   pounceSpeed: 6.4,        // ...at this speed (faster than a sprinting survivor)
-  ventWarn: 15,            // seconds in a vent: first insanity warning
-  ventSmilers: 20,         // smilers start showing
-  ventDeath: 25,           // smilers get you
+  ventWarn: 12,            // seconds in a vent: first insanity warning
+  ventSmilers: 16,         // smilers start showing
+  ventDeath: 20,           // smilers get you
   shiftTimes: [120, 60, 30], // WRONG WAY anomaly: the maze rearranges at these seconds left
   shiftFrac: 0.06,         // ...opening and closing this fraction of cells' worth of walls each time
   leverHold: 3,            // BREAKER: a pulled lever stays down this long; both down (2 different players) = fire
   breakerCooldown: 30,     //   then it recharges for this long
   pingTime: 3,             //   survivors see the Entity through walls (red dot) this long
+  campRadius: 5,           // staying inside this radius (m)...
+  campTime: 20,            //   ...this long reveals you to the Entity until you leave it
+  campWarn: 12,            //   survivors get warned from here
   botLeverRange: 30,       //   bots answer a breaker call from this far (m)
   botLeverStart: 0.02,     //   chance per second a calm bot in range starts a breaker attempt itself
   spawnSpread: 3,          // survivors spawn at least this many cells apart
