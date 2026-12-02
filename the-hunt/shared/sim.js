@@ -72,7 +72,7 @@ function placeVents(map, rnd) {
  */
 export function createRound(o) {
   resetConfig(o.size);
-  const anomaly = pickAnomaly(o.seed, o.anomalies !== false); if (anomaly.apply) anomaly.apply(CONFIG);
+  const anomaly = pickAnomaly(o.seed, o.anomalies == null ? true : o.anomalies); if (anomaly.apply) anomaly.apply(CONFIG);
   const map = generateMap(o.seed); setWorld(map);
   const rnd = map.rnd, N = map.N, S = map.S;
   const ent = o.entity, roster = o.roster;

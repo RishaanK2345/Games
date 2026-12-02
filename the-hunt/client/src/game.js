@@ -10,7 +10,7 @@ import { CONFIG, BASE_CONFIG, ROUND_TIME, resetConfig } from '../../shared/confi
 import { hashSeed, makeRng, clamp, dist2 } from '../../shared/rng.js';
 import { generateMap, neighbors, bfs, pathFrom } from '../../shared/mapgen.js';
 import { MAP, BOXES, setWorld, buildColliders, cellOf, nearby, pointBlocked, collide, los } from '../../shared/physics.js';
-import { ANOMALIES, pickAnomaly } from '../../shared/anomalies.js';
+import { ANOMALIES, pickAnomaly, anomalySetting } from '../../shared/anomalies.js';
 import { createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
 import * as SIM from '../../shared/sim.js';
 import { BOT_NAMES, botNames as rosterBotNames, cleanName, GAME_VERSION } from '../../shared/roster.js';
@@ -878,7 +878,7 @@ function startGame(code,lob){   // offline round from the local lobby (bots fill
   }
   const roster=present.map(q=>({name:q.name,human:!!q.you,pid:q.you?'me':null}));
   R.last=ent>=0?present[ent].name:null;
-  beginRound({seed,size:SET.size,anomalies:lob.anomalies!=null?!!lob.anomalies:SET.anomaly!=='off',roster,entity:ent},'me',null);
+  beginRound({seed,size:SET.size,anomalies:lob.anomalies!=null?lob.anomalies:anomalySetting(SET.anomaly),roster,entity:ent},'me',null);
 }
 /** build the round (identical on every machine for the same options), then the 3D scene around it */
 function beginRound(opts,myPid,net){
@@ -994,7 +994,7 @@ async function openOnlineLobby(code){
   $('lbRoom').textContent=code; $('lbInfo').innerHTML=''; $('lbList').innerHTML=''; $('lbEntLine').textContent=''; $('lbStatus').textContent='Connecting to the server…';
   LOBBY=null; SFX.init();
   let room;
-  try{ room=await joinRoom(code,{name:playerName(),v:GAME_VERSION,size:SET.size,anomalies:SET.anomaly!=='off'}); }
+  try{ room=await joinRoom(code,{name:playerName(),v:GAME_VERSION,size:SET.size,anomalies:anomalySetting(SET.anomaly)}); }
   catch(e){ const msg=String(e&&e.message||e);
     $('lobby').classList.add('hidden'); $('menu').classList.remove('hidden');
     $('menuNote').textContent=/VERSION/.test(msg)?'The game was updated. Refresh the page to get the new version.':'Could not join room '+code+': '+msg.replace(/^.*?:\s*/,'');
@@ -1098,7 +1098,7 @@ let LOBBY=null, lobbyTimer=null;
 function openLobby(seed){
   if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
   const names=rosterBotNames(seed,[playerName()]);
-  LOBBY={seed,t:0,countdown:-1,bots:PREF.bots!==false,anomalies:SET.anomaly!=='off',entity:-1,players:[{name:playerName(),you:true,host:true,joined:true,ready:false}].concat(names.map((n,i)=>{ const j=0.5+i*0.55+Math.random()*0.6; return {name:n,bot:true,joinAt:j,readyAt:j+0.8+Math.random()*2.2,joined:false,ready:false}; }))};
+  LOBBY={seed,t:0,countdown:-1,bots:PREF.bots!==false,anomalies:anomalySetting(SET.anomaly),entity:-1,players:[{name:playerName(),you:true,host:true,joined:true,ready:false}].concat(names.map((n,i)=>{ const j=0.5+i*0.55+Math.random()*0.6; return {name:n,bot:true,joinAt:j,readyAt:j+0.8+Math.random()*2.2,joined:false,ready:false}; }))};
   PANELS.forEach(x=>$(x).classList.add('hidden')); $('end').classList.add('hidden'); $('lobby').classList.remove('hidden');
   $('lbRoom').textContent=seed;
   $('lbInfo').innerHTML='';
@@ -1117,7 +1117,7 @@ function lobbyTick(dt){
 }
 function renderLobby(){
   const L=LOBBY; if(!L) return;
-  { const sz=L.online?L.size:SET.size; $('lbInfo').innerHTML=`${({16:'Medium',20:'Large'})[sz]||'Medium'} map · ${fmt(ROUND_TIME[sz])}<br>Anomalies: ${L.anomalies?'random':'off'}`+(L.online?'<br>Online room':''); }
+  { const sz=L.online?L.size:SET.size; $('lbInfo').innerHTML=`${({16:'Medium',20:'Large'})[sz]||'Medium'} map · ${fmt(ROUND_TIME[sz])}<br>Anomalies: ${L.anomalies===false?'off':L.anomalies===true?'random':esc((ANOMALIES.find(a=>a.id===L.anomalies)||{}).name||'random')}`+(L.online?'<br>Online room':''); }
   $('botsOn').classList.toggle('on',L.bots); $('botsOff').classList.toggle('on',!L.bots);
   $('lbList').innerHTML=L.players.map((q,i)=>(!q.joined||(q.bot&&!L.bots))?`<div class="lbRow empty"><span class="slot">${i+1}</span><span class="n">${L.bots?'waiting for player…':'empty slot'}</span></div>`
     :`<div class="lbRow${q.ready?' ready':''}${q.you?' you':''}"><span class="slot">${i+1}</span><span class="n">${q.name.replace(/[<>&]/g,'')}</span>${i===L.entity?'<span class="tag ent">ENTITY</span>':''}${q.host?'<span class="tag">HOST</span>':''}${q.you?'<span class="tag">YOU</span>':q.bot?'<span class="tag">BOT</span>':''}<span class="st">${q.ready?'✓ READY':'not ready'}</span></div>`).join('');
@@ -1129,7 +1129,9 @@ function renderLobby(){
   $('lbEntLine').innerHTML=ent?`Entity: <b>${esc(ent.name)}${ent.you?' (you)':''}</b> · chosen by ${host.you?'you':hn} (host)`:`Entity: <b>random</b> · picked when the round starts · set by ${host.you?'you':hn} (host)`;
   const opts=[`<option value="-1">Random</option>`].concat(L.players.map((q,i)=>(q.joined&&(!q.bot||L.bots))?`<option value="${i}">${esc(q.name)}${q.you?' (you)':''}</option>`:'')).join('');
   const sel=$('entityPick'); if(sel.dataset.o!==opts){ sel.innerHTML=opts; sel.dataset.o=opts; } sel.value=String(L.entity); sel.disabled=!isHost; $('botsOn').disabled=$('botsOff').disabled=!isHost;
-  $('anomOn').classList.toggle('on',!!L.anomalies); $('anomOff').classList.toggle('on',!L.anomalies); $('anomOn').disabled=$('anomOff').disabled=!isHost;
+  $('anomOn').classList.toggle('on',L.anomalies===true); $('anomOff').classList.toggle('on',L.anomalies===false); $('anomOn').disabled=$('anomOff').disabled=!isHost;
+  { const ap=$('anomPick'); if(!ap.dataset.o){ ap.innerHTML='<option value="">Choose one…</option>'+ANOMALIES.filter(a=>a.name).map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join(''); ap.dataset.o='1'; }
+    ap.value=typeof L.anomalies==='string'?L.anomalies:''; ap.classList.toggle('on',typeof L.anomalies==='string'); ap.disabled=!isHost; }
   $('entityPick').previousElementSibling.textContent=isHost?'Host: choose the Entity':'Only the host can change this';
   $('lbStatus').textContent=L.countdown>=0?`Everyone's ready. Starting in ${Math.ceil(L.countdown)}…`:`${joined}/6 in room · ${ready}/${joined} ready`+(!L.bots&&joined<2?' · AI off: no one to play against':'');
 }
@@ -1143,15 +1145,16 @@ function setEntity(i){
   renderLobby();
 }
 $('entityPick').addEventListener('change',e=>setEntity(+e.target.value));
-function setAnomalies(on){
-  const L=LOBBY; if(!L||!(L.players.find(q=>q.you)||{}).host||!!L.anomalies===on) return;
-  if(L.online){ NET.room.send('anomalies',on); return; }
-  L.anomalies=on; SET.anomaly=on?'random':'off';
+function setAnomalies(v){   // false = off, true = random, or an anomaly id
+  v=anomalySetting(v); const L=LOBBY; if(!L||!(L.players.find(q=>q.you)||{}).host||L.anomalies===v) return;
+  if(L.online){ NET.room.send('anomalies',v); return; }
+  L.anomalies=v; SET.anomaly=v===false?'off':v===true?'random':v;
   document.querySelectorAll('.opt[data-g="anomaly"]').forEach(b=>b.classList.toggle('on',b.dataset.v===SET.anomaly));
   L.countdown=-1; for(const q of L.players){ q.ready=false; if(q.bot) q.readyAt=L.t+0.8+Math.random()*1.6; }   // settings changed: everyone re-readies
   renderLobby();
 }
 $('anomOn').addEventListener('click',()=>setAnomalies(true)); $('anomOff').addEventListener('click',()=>setAnomalies(false));
+$('anomPick').addEventListener('change',e=>{ if(e.target.value) setAnomalies(e.target.value); });
 function setBots(on){ if(!LOBBY||!(LOBBY.players.find(q=>q.you)||{}).host) return; if(LOBBY.online){ NET.room.send('bots',on); return; } LOBBY.bots=on; if(!on&&LOBBY.entity>=0&&LOBBY.players[LOBBY.entity].bot) LOBBY.entity=-1; PREF.bots=on; saveSettings(); if(on){ LOBBY.players.forEach(q=>{ if(q.bot){ q.joined=false; q.ready=false; q.joinAt=LOBBY.t+0.3+Math.random()*1.2; q.readyAt=q.joinAt+0.8+Math.random()*1.8; } }); } renderLobby(); }
 $('botsOn').addEventListener('click',()=>setBots(true)); $('botsOff').addEventListener('click',()=>setBots(false));
 $('readyBtn').addEventListener('click',()=>{ if(!LOBBY) return; const you=LOBBY.players.find(q=>q.you); if(LOBBY.online){ if(you) NET.room.send('ready',!you.ready); return; } you.ready=!you.ready; renderLobby(); });
@@ -1797,6 +1800,8 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   _cs:{get:()=>_cs,configurable:true},
   _hw:{get:()=>_hw,configurable:true},
   _tint:{get:()=>_tint,configurable:true},
+  _wd:{get:()=>_wd,configurable:true},
+  _wh:{get:()=>_wh,configurable:true},
   addInteractable:{get:()=>addInteractable,configurable:true},
   agentById:{get:()=>agentById,configurable:true},
   angDiff:{get:()=>angDiff,configurable:true},
@@ -1804,6 +1809,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   animateEntityViewArms:{get:()=>animateEntityViewArms,configurable:true},
   animateSuit:{get:()=>animateSuit,configurable:true},
   animateWalls:{get:()=>animateWalls,configurable:true},
+  anomalySetting:{get:()=>anomalySetting,configurable:true},
   applyFov:{get:()=>applyFov,configurable:true},
   applySnapshot:{get:()=>applySnapshot,configurable:true},
   beginRound:{get:()=>beginRound,configurable:true},

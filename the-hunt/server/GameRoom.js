@@ -4,6 +4,7 @@
 import { Room } from '@colyseus/core';
 import { createRound, step, snapshot, pickEntity, roundSeed } from '../shared/sim.js';
 import { botNames, cleanName, GAME_VERSION } from '../shared/roster.js';
+import { anomalySetting } from '../shared/anomalies.js';
 
 const TICK = 1 / 30;          // simulation rate (30 times a second)
 const SNAP_EVERY = 0.05;      // positions to clients 20 times a second
@@ -19,7 +20,7 @@ export class GameRoom extends Room {
     ACTIVE.set(code, this); this.code = code;
     this.phase = 'lobby';
     this.humans = [];         // [{sid, name, ready, host}] in join order
-    this.settings = { size: [16, 20].includes(+o.size) ? +o.size : 16, anomalies: o.anomalies !== false, bots: true, entity: 'random' };
+    this.settings = { size: [16, 20].includes(+o.size) ? +o.size : 16, anomalies: anomalySetting(o.anomalies), bots: true, entity: 'random' };
     this.countdown = -1; this.W = null; this.snapT = 0; this.round = 0; this.lastEntity = null;
 
     const host = c => this.humans.find(h => h.sid === c.sessionId && h.host);
@@ -31,8 +32,8 @@ export class GameRoom extends Room {
       this.settings.bots = !!on; if (!this.settings.bots && String(this.settings.entity).startsWith('bot:')) this.settings.entity = 'random';
       this.unreadyAll(); this.sendLobby(); });
     this.onMessage('hello', () => this.sendLobby());   // a client is listening now: (re)send the lobby
-    this.onMessage('anomalies', (c, on) => { if (!host(c) || this.phase !== 'lobby' || this.settings.anomalies === !!on) return;
-      this.settings.anomalies = !!on; this.unreadyAll(); this.sendLobby(); });
+    this.onMessage('anomalies', (c, v) => { const a = anomalySetting(v); if (!host(c) || this.phase !== 'lobby' || this.settings.anomalies === a) return;
+      this.settings.anomalies = a; this.unreadyAll(); this.sendLobby(); });
     // in a round: the latest input per player, and one-off actions (E, attacks, ability)
     this.onMessage('input', (c, inp) => { const a = this.agentOf(c); if (a && inp && typeof inp === 'object') a.input = inp; });
     this.onMessage('act', (c, act) => { const a = this.agentOf(c); if (a && act && a.actions.length < 8) a.actions.push(act); });

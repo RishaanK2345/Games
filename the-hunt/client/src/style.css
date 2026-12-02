@@ -29,6 +29,7 @@
   .opt.on{background:#e8dca0;color:#1a1606}
   select.pick{background:rgba(0,0,0,.4);color:#e8dca0;border:1px solid rgba(232,220,160,.35);padding:6px 8px;font:inherit;font-size:13px;min-width:190px}
   select.pick:disabled{opacity:.55}
+  select.pick.on{background:#e8dca0;color:#1a1606}
   .lbRow .tag.ent{border-color:#d0503c;color:#ff8a70;opacity:1}
   .lbEnt{margin-top:12px;font-size:13px;text-align:center;line-height:1.7}
   .lbEnt b{color:#ff8a70;font-weight:normal}

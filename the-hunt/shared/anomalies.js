@@ -12,7 +12,11 @@ export const ANOMALIES=[
   {id:'watcher',name:'THE WATCHER',desc:'Something tall is standing in the halls. It only moves when no one is looking.',w:2,apply:c=>{ c.watcher=true; }},
   {id:'vents',name:'VENT INFESTATION',desc:'Vents everywhere, and the smilers are restless.',w:2,apply:c=>{ c.ventDensity=0.065; c.ventWarn=9; c.ventSmilers=13; c.ventDeath=17; }},
 ];
+/** enabled: false = off, true = random, or an anomaly id to force that one */
+/** normalizes a lobby setting: false (off), true (random) or a valid anomaly id */
+export function anomalySetting(v){ if(v===false||v==='off') return false; if(typeof v==='string'&&ANOMALIES.some(a=>a.id===v&&a.name)) return v; return true; }
 export function pickAnomaly(seed,enabled=true){
+  if(typeof enabled==='string'){ const a=ANOMALIES.find(x=>x.id===enabled&&x.name); if(a) return a; enabled=true; }
   if(!enabled) return ANOMALIES[0];
   const r=makeRng(seed+'#anomaly')(), tot=ANOMALIES.reduce((a,b)=>a+b.w,0); let acc=0;
   for(const a of ANOMALIES){ acc+=a.w/tot; if(r<acc) return a; } return ANOMALIES[0];
