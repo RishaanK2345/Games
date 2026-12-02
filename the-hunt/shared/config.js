@@ -108,4 +108,5 @@ export const BASE_CONFIG=JSON.parse(JSON.stringify(CONFIG));
 
 export const ROUND_TIME={12:120,16:180,20:240};   // round length follows map size
 
-export function resetConfig(size){ Object.assign(CONFIG,JSON.parse(JSON.stringify(BASE_CONFIG))); CONFIG.cells=size; CONFIG.roundTime=ROUND_TIME[size]||180; }
+export function resetConfig(size){ for(const k of Object.keys(CONFIG)) if(!(k in BASE_CONFIG)) delete CONFIG[k];   // drop flags an anomaly added last round (they used to stack)
+  Object.assign(CONFIG,JSON.parse(JSON.stringify(BASE_CONFIG))); CONFIG.cells=size; CONFIG.roundTime=ROUND_TIME[size]||180; }

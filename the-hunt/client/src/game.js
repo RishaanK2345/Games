@@ -489,7 +489,7 @@ function watcherPose(mesh,kind){
 /* LAST LIGHT flashlights: your own is a spotlight on the camera; everyone else's is a spotlight (high gfx),
    a faint beam cone and a lens glow that shows through the dark (not through walls) */
 function toggleFlash(){ const p=G.player; p.flashWant=!p.flashWant; if(p.flashWant&&!(p.battery>0)) p.flashWant=false; SFX.click(null,null,0.1); }
-function makeFlashlights(W,scene){
+function makeFlashlights(W,scene,pool){
   if(!GLOW_TEX){ GLOW_TEX=radialTex('rgba(255,245,215,1)','rgba(255,245,215,0)'); HAZE_TEX=radialTex('rgba(0,0,0,0.9)','rgba(0,0,0,0)'); }
   const mk=()=>{ const sp=new THREE.SpotLight(srgb(0xfff1d0),0,17,0.42,0.55,1.4); sp.target=new THREE.Object3D(); return sp; };
   W.myFlash=mk(); W.myFlash.position.set(0.18,-0.2,0); W.myFlash.target.position.set(0.05,-0.15,-6); camera.add(W.myFlash); camera.add(W.myFlash.target);
@@ -497,8 +497,9 @@ function makeFlashlights(W,scene){
   for(const sv of [...W.survivors,W.monster]){ const g=new THREE.Group(); scene.add(g);
     const beam=new THREE.Mesh(cone,new THREE.MeshBasicMaterial({color:srgb(0xffe9b8),transparent:true,opacity:0.055,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false})); g.add(beam);
     const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:GLOW_TEX,color:srgb(0xfff1d0),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false})); glow.scale.setScalar(0.5); g.add(glow);
-    let sp=null; if(HI()){ sp=mk(); sp.position.set(0,0,0); sp.target.position.set(0,0,-6); g.add(sp); g.add(sp.target); }
-    sv.flashRig={g,beam,glow,sp}; g.visible=false; }
+    sv.flashRig={g,beam,glow}; g.visible=false; }
+  W.flashPool=[]; for(let k=0;k<(HI()?2:1);k++){ const sp=mk(); scene.add(sp); scene.add(sp.target); W.flashPool.push(sp); }   // real lights for the nearest other flashlights only
+  for(const pl of pool) pl.visible=false;   // every ceiling light is dead all round: drop them from the shaders entirely
 }
 function drawFlashlights(host){
   const W=G; if(!W.lastLight) return; const p=W.player;
@@ -508,7 +509,11 @@ function drawFlashlights(host){
     R.g.visible=on; if(!on) continue;
     const yaw=sv.yaw, pitch=sv.pitch||0, eye=(sv.crouching||sv.mode==='crouch')?0.95:1.45, rx=sv.mesh?sv.mesh.position.x:sv.pos.x, rz=sv.mesh?sv.mesh.position.z:sv.pos.z;
     R.g.position.set(rx-Math.sin(yaw)*0.25+Math.cos(yaw)*0.16,eye,rz-Math.cos(yaw)*0.25-Math.sin(yaw)*0.16); R.g.rotation.set(pitch-0.08,yaw,0,'YXZ');
-    R.glow.material.opacity=0.75+Math.random()*0.1; if(R.sp) R.sp.intensity=2.6; }
+    R.glow.material.opacity=0.75+Math.random()*0.1; }
+  // hand the shared spotlights to the closest lit flashlights (everyone else's beam is just the cone + glow)
+  const cp=camera.position, lit=[...W.survivors,W.monster].filter(sv=>sv.flashRig&&sv.flashRig.g.visible).map(sv=>({sv,d:(sv.pos.x-cp.x)**2+(sv.pos.z-cp.z)**2})).sort((a,b)=>a.d-b.d);
+  W.flashPool.forEach((sp,k)=>{ const e=lit[k]; if(!e){ sp.intensity=0; return; } const g=e.sv.flashRig.g; g.updateMatrixWorld(true);
+    sp.position.setFromMatrixPosition(g.matrixWorld); sp.target.position.set(0,0,-6).applyMatrix4(g.matrixWorld); sp.target.updateMatrixWorld(); sp.intensity=2.6; });
 }
 function makeEntityMesh(){
   if(!GLOW_TEX){ GLOW_TEX=radialTex('rgba(255,245,215,1)','rgba(255,245,215,0)'); HAZE_TEX=radialTex('rgba(0,0,0,0.9)','rgba(0,0,0,0)'); }
@@ -920,7 +925,7 @@ function beginRound(opts,myPid,net){
   player.isPlayer=true;
   while(camera.children.length) camera.remove(camera.children[0]); world.scene.add(camera); camera.fov=PREF.fov; camera.updateProjectionMatrix();
   let vm=null; if(player.isMonster){ vm=makeEntityViewArms(); camera.add(vm); }
-  if(W.lastLight) makeFlashlights(W,world.scene);   // after the camera is cleared: your own flashlight rides on it
+  if(W.lastLight) makeFlashlights(W,world.scene,world.pool);   // after the camera is cleared: your own flashlight rides on it
   G=Object.assign(W,world,{player,vm,net,interact:[],corpses:[],redK:0,darkK:0,redAnnounced:false,jump:null,duct:null,insane:0,paused:false,
      spectate:-1,camYaw:player.yaw,feed:[],msgT:0,beatT:0,poolT:0,flash:0,eye:player.isMonster?2.45:1.62,attackReq:false,noiseCues:[],stingCD:0,alerted:false,sendT:0});
   if(W.breaker) W.breaker.levers.forEach((L,i)=>addInteractable({pos:L,range:1.35,label:a=>{ const B=G.breaker;
@@ -1526,7 +1531,7 @@ function updateAtmosphere(dt,cam){
   G.redK+=(red-G.redK)*(1-Math.exp(-1.2*dt));
   if(red&&!G.redAnnounced&&!G.over){ G.redAnnounced=true; SFX.powerDown(null,null,true); }   // lights go red (no text, just the sound)
   const inD=isDark(cam)?1:0; G.darkK+=(inD-G.darkK)*(1-Math.exp(-3*dt));
-  const ent=G.player.isMonster&&G.player.alive, LL=!!G.lastLight, dk=G.darkK*(ent?(LL?0.9:0.6):(LL?0.5:1));   // the Entity's eyes cope better with the dark; in LAST LIGHT it's darker for the Entity, lighter for survivors
+  const ent=G.player.isMonster&&G.player.alive, LL=!!G.lastLight, dk=G.darkK*(ent?(LL?0.48:0.6):(LL?0.5:1));   // the Entity's eyes cope better with the dark; in LAST LIGHT it's darker for the Entity, lighter for survivors
   const r=G.redK; _tint.copy(TINT_WARM).lerp(TINT_RED,r);
   G.pool.forEach(pl=>pl.color.copy(LIGHT_WARM).lerp(LIGHT_RED,r));
   G.hemi.color.copy(HEMI_SKY).lerp(HEMI_RSKY,r); G.hemi.groundColor.copy(HEMI_GND).lerp(HEMI_RGND,r);
@@ -1535,7 +1540,7 @@ function updateAtmosphere(dt,cam){
   G.scene.fog.color.copy(FOG).lerp(FOG_RED,r).multiplyScalar(1-0.85*dk); G.scene.background.copy(G.scene.fog.color);
   if(G.fogBase===undefined) G.fogBase={near:G.scene.fog.near,far:G.scene.fog.far};
   const farB=G.fogBase.far*(ent?1+(CONFIG.entityRedVision-1)*r:1);
-  G.scene.fog.near=G.fogBase.near*(1-G.darkK)+0.5*G.darkK; const myFl=(!ent||G.player.disguised)&&G.player.alive!==false&&G.player.flashOn&&!G.player.inVent; G.scene.fog.far=farB*(1-G.darkK)+((ent?CONFIG.entityDarkVision+CONFIG.lastDarkBonus*lastLightFrac()-(LL?2:0):CONFIG.darkVision+(LL?3:0))+2+(myFl?8:0))*G.darkK;   // inside a blackout you only see a few meters
+  G.scene.fog.near=G.fogBase.near*(1-G.darkK)+0.5*G.darkK; const myFl=(!ent||G.player.disguised)&&G.player.alive!==false&&G.player.flashOn&&!G.player.inVent; G.scene.fog.far=farB*(1-G.darkK)+((ent?CONFIG.entityDarkVision+CONFIG.lastDarkBonus*lastLightFrac()+(LL?1:0):CONFIG.darkVision+(LL?3:0))+2+(myFl?8:0))*G.darkK;   // inside a blackout you only see a few meters
 }
 
 /* =====================================================================
@@ -1571,7 +1576,7 @@ function updateLights(dt,cx,cz){
     const near=lights.filter(L=>L.state!=='dead').map(L=>({L,d:(L.x-cx)**2+(L.z-cz)**2})).sort((a,b)=>a.d-b.d).slice(0,G.pool.length);
     G.pool.forEach((pl,i)=>{ pl.userData.src=near[i]?near[i].L:null; if(near[i]){ pl.position.x=near[i].L.x; pl.position.z=near[i].L.z; } });
   }
-  G.pool.forEach(pl=>{ const L=pl.userData.src; pl.intensity=L?2.1*L.level*(1-0.65*G.darkK):0; });
+  if(!G.lastLight) G.pool.forEach(pl=>{ const L=pl.userData.src; pl.intensity=L?2.1*L.level*(1-0.65*G.darkK):0; });
 }
 
 
