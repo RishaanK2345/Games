@@ -81,7 +81,8 @@ export const CONFIG = {
   breakerCooldown: 30,     //   then it recharges for this long
   pingTime: 3,             //   survivors see the Entity through walls (red dot) this long
   campRadius: 5,           // staying inside this radius (m)...
-  campTime: 20,            //   ...this long reveals you to the Entity until you leave it
+  campTime: 20,            //   ...this long pings you to the Entity
+  campPingTime: 3,         //   the Entity sees them for this long (red dot), then it counts again
   campWarn: 12,            //   survivors get warned from here
   botLeverRange: 30,       //   bots answer a breaker call from this far (m)
   botLeverStart: 0.02,     //   chance per second a calm bot in range starts a breaker attempt itself

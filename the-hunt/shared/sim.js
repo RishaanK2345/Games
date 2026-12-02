@@ -326,12 +326,14 @@ function doAction(a, act) {
 export function ventSideOK(a, v) {
   return (a.pos.x - v.px) * v.nx + (a.pos.z - v.pz) * v.nz > 0.05 && los(a.pos.x, a.pos.z, v.front.x, v.front.z);
 }
-/** camping: a survivor who stays within CONFIG.campRadius for CONFIG.campTime is revealed to the Entity until they leave that circle */
+/** camping: a survivor who stays within CONFIG.campRadius for CONFIG.campTime (vent time included) gets pinged
+    to the Entity for CONFIG.campPingTime, then the count starts over if they're still there */
 function updateCamp(s, dt) {
-  if (!s.alive) { s.campT = 0; s.camped = false; return; }
-  if (!s.campAt || dist2(s.pos, s.campAt) > CONFIG.campRadius) { s.campAt = { x: s.pos.x, z: s.pos.z }; s.campT = 0; s.camped = false; return; }
+  s.campPingT = Math.max(0, (s.campPingT || 0) - dt); s.camped = s.campPingT > 0;
+  if (!s.alive) { s.campT = 0; s.campPingT = 0; s.camped = false; return; }
+  if (!s.campAt || dist2(s.pos, s.campAt) > CONFIG.campRadius) { s.campAt = { x: s.pos.x, z: s.pos.z }; s.campT = 0; return; }
   s.campT = (s.campT || 0) + dt;
-  if (!s.camped && s.campT >= CONFIG.campTime) { s.camped = true; emit({ t: 'camp', id: s.id }); }
+  if (s.campT >= CONFIG.campTime) { s.campT = 0; s.campPingT = CONFIG.campPingTime; s.camped = true; emit({ t: 'camp', id: s.id }); }
 }
 /** final stretch of the round: the vent meter shrinks to CONFIG.lateVentTime seconds */
 export const lateRound = () => G.timeLeft <= CONFIG.redTime;
@@ -707,7 +709,7 @@ export function snapshot(W) {
   return {
     tl: r2(W.timeLeft), el: r2(W.elapsed),
     s: W.survivors.map(s => [s.id, r2(s.pos.x), r2(s.pos.z), r2(s.yaw), r2(s.pitch), s.mode, s.moving ? 1 : 0, s.crouching ? 1 : 0, r2(s.leanOff || 0), s.alive ? 1 : 0,
-      s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0), r2(s.campT || 0)]),
+      s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0), r2(s.campT || 0), r2(s.campPingT || 0)]),
     m: { x: r2(m.pos.x), z: r2(m.pos.z), yaw: r2(m.yaw), pitch: r2(m.pitch), lean: r2(m.lean || 0), leanOff: r2(m.leanOff || 0), mode: m.mode, moving: m.moving ? 1 : 0, crouching: m.crouching ? 1 : 0, state: m.state,
       disguised: m.disguised ? 1 : 0, look: m.look, revealT: r2(m.revealT), burstT: r2(m.burstT), burstCD: r2(m.burstCD), mimicCD: r2(m.mimicCD), biteCD: r2(m.biteCD),
       swipeCD: r2(m.swipeCD), pounceT: r2(m.pounceT || 0), ripCD: r2(m.ripCD), ripT: r2(m.ripT), cooldown: r2(m.cooldown), atkLock: r2(m.atkLock), frozen: m.frozen ? 1 : 0, ability: m.ability, seen: m.seen },

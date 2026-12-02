@@ -881,7 +881,7 @@ function survivorControls(p){
   if(!p.alive) return '[←] [→] switch who you spectate (the Entity too)';
   const late=lateRound();
   if(p.downT>0) return 'KNOCKED DOWN';
-  if(p.camped) return 'THE ENTITY CAN SEE WHERE YOU ARE: move '+CONFIG.campRadius+'m away';
+  if(p.camped) return 'THE ENTITY SAW WHERE YOU ARE';
   if((p.campT||0)>CONFIG.campWarn) return 'Staying still: revealed in '+Math.ceil(CONFIG.campTime-p.campT)+'s unless you move '+CONFIG.campRadius+'m';
   if(p.inVent) return '[E] climb out  ·  [Hold 1] look back';
   return [p.exhausted?'[Shift] sprint '+Math.ceil(p.exhaustT||0)+'s':'[Shift] sprint','[C] crouch',p.pushCD>0?'[F] shove '+Math.ceil(p.pushCD)+'s':'[F] shove','[Space+A/D] lean','[Hold 1] look back',late?'[E] vent ('+CONFIG.lateVentTime+'s limit)':'[E] vent'].join('  ·  ');
@@ -965,8 +965,8 @@ function netUpdate(dt){
 function applySnapshot(S){
   const p=G.player; G.timeLeft=S.tl; G.elapsed=S.el; G.snapEl=S.el; G.snapAt=performance.now();
   for(const r of S.s){ const a=agentById(G,r[0]); if(!a) continue;
-    const [,x,z,yaw,pitch,mode,moving,cr,leanOff,alive,vent,st,ex,san,exT,lean,lv,down,pcd,camp]=r;
-    a.campT=camp||0; a.camped=a.campT>=CONFIG.campTime; a.stamina=st; a.exhausted=!!ex; a.sanity=san; a.exhaustT=exT; a.lateVent=lv; a.downT=down; a.pushCD=pcd;
+    const [,x,z,yaw,pitch,mode,moving,cr,leanOff,alive,vent,st,ex,san,exT,lean,lv,down,pcd,camp,cping]=r;
+    a.campT=camp||0; a.campPingT=cping||0; a.camped=a.campPingT>0; a.stamina=st; a.exhausted=!!ex; a.sanity=san; a.exhaustT=exT; a.lateVent=lv; a.downT=down; a.pushCD=pcd;
     const v=vent>=0?G.vents[vent]:null; if(a.inVent!==v){ if(a.inVent&&a.inVent.occupant===a) a.inVent.occupant=null; a.inVent=v; if(v) v.occupant=a; }
     if(a===p) continue;   // your own movement is predicted locally
     a.net={x,z,yaw}; if(!a.alive||a.inVent){ a.pos.x=x; a.pos.z=z; } a.pitch=pitch; a.mode=mode; a.moving=!!moving; a.crouching=!!cr; a.leanOff=leanOff; a.lean=lean||0; }
@@ -1294,8 +1294,8 @@ function handleEvent(e){
     case 'ping': { const B=G.breaker; if(B&&G.net){ B.cd=CONFIG.breakerCooldown; B.levers.forEach(L=>{ L.downT=0; L.by=null; }); }
       G.pingT=CONFIG.pingTime; SFX.ping(p.isMonster?null:m.pos.x,m.pos.z);
       if(p.isMonster) showMsg('THEY KNOW WHERE YOU ARE',2); break; }
-    case 'camp': if(me(a)){ showMsg('YOU STAYED TOO LONG. IT KNOWS WHERE YOU ARE.',2.5); SFX.sting(); }
-      else if(p.isMonster){ showMsg((a?a.name.toUpperCase():'SOMEONE')+' IS HIDING. MARKED.',1.8); SFX.ping(null); } break;
+    case 'camp': if(me(a)){ showMsg('YOU STAYED TOO LONG. IT SAW WHERE YOU ARE.',2.5); SFX.sting(); }
+      else if(p.isMonster){ showMsg((a?a.name.toUpperCase():'SOMEONE')+' IS CAMPING',1.8); SFX.ping(null); } break;
     case 'ventKick': if(me(a)){ showMsg('THE VENT SPITS YOU OUT',2); G.flash=Math.max(G.flash,0.25); } break;
     case 'smilers': if(me(a)&&!G.jump){ G.jump={t:0,s:a}; SFX.scream(); } break;
     case 'caught': onCaught(e); break;
