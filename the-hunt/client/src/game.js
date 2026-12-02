@@ -265,6 +265,14 @@ const SFX={
   reveal(x,z){ if(!this.ok()) return; const c=this.ctx,t=c.currentTime,g=c.createGain(); this.env(g,t,0.01,0.5,0.7); this._out(g,x,z);
     [180,240,330,470].forEach((f,i)=>{ const o=c.createOscillator(); o.type='sawtooth'; o.frequency.setValueAtTime(f,t); o.frequency.exponentialRampToValueAtTime(f*(2.2+i*0.3),t+0.5); o.connect(g); o.start(t); o.stop(t+0.75); });
     const n=c.createBufferSource(); n.buffer=this.noise; const hp=c.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=1200; n.connect(hp); hp.connect(g); n.start(t,0,0.6); this.thump(0.5,0.05); },
+  watcherShriek(x,z,vol){   // THE WATCHER: a thin, wavering, inhuman shriek that drops into a rattle
+    if(!this.ok()) return; const c=this.ctx,t=c.currentTime,g=c.createGain(); this.env(g,t,0.01,0.55*(vol||1),1.7); this._out(g,x,z);
+    const ws=c.createWaveShaper(), cv=new Float32Array(1024); for(let i=0;i<1024;i++){ const q=i/512-1; cv[i]=Math.tanh(q*3); } ws.curve=cv; ws.connect(g);
+    [1180,1265,1710,2390].forEach((f,i)=>{ const o=c.createOscillator(); o.type=i%2?'sawtooth':'square'; o.frequency.setValueAtTime(f,t); o.frequency.exponentialRampToValueAtTime(f*1.25,t+0.25); o.frequency.exponentialRampToValueAtTime(f*0.32,t+1.6);
+      const lfo=c.createOscillator(), lg=c.createGain(); lfo.frequency.value=17+i*3; lg.gain.value=f*0.06; lfo.connect(lg); lg.connect(o.frequency); lfo.start(t); lfo.stop(t+1.7);
+      const og=c.createGain(); og.gain.value=0.16; o.connect(og); og.connect(ws); o.start(t); o.stop(t+1.7); });
+    const n=c.createBufferSource(); n.buffer=this.noise; n.loop=true; const hp=c.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=2600; const ng=c.createGain(); ng.gain.value=0.5; n.connect(hp); hp.connect(ng); ng.connect(ws); n.start(t); n.stop(t+0.9);
+    if(x==null){ this.thump(0.8,0.02); this.thump(0.5,0.1); } },
   scream(){ if(!this.ok()) return; const c=this.ctx,t=c.currentTime,g=c.createGain(); this.env(g,t,0.01,0.5,1.3); g.connect(this.master);
     [310,331,467,620].forEach(f=>{ const o=c.createOscillator(); o.type='sawtooth'; o.frequency.setValueAtTime(f,t); o.frequency.exponentialRampToValueAtTime(f*2.6,t+0.9); o.connect(g); o.start(t); o.stop(t+1.4); });
     const n=c.createBufferSource(); n.buffer=this.noise; n.connect(g); n.start(t,0,1); },
@@ -418,6 +426,64 @@ function updateMotes(motes,cam,dt,t){
 }
 function radialTex(inner,outer){ const c=document.createElement('canvas'); c.width=c.height=64; const g=c.getContext('2d'); const gr=g.createRadialGradient(32,32,0,32,32,32); gr.addColorStop(0,inner); gr.addColorStop(1,outer); g.fillStyle=gr; g.fillRect(0,0,64,64); return new THREE.CanvasTexture(c); }
 let GLOW_TEX=null, HAZE_TEX=null;
+/* THE WATCHER: too tall, gaunt, head lolled to the side, a grin from ear to ear. Faces -z like everyone else. */
+let WATCHER_TEX=null;
+function makeWatcherMesh(){
+  if(!WATCHER_TEX){ const tc=document.createElement('canvas'); tc.width=tc.height=512; const g=tc.getContext('2d'); g.fillStyle='#8d846f'; g.fillRect(0,0,512,512);
+    let sd=7; const rnd=()=>{ sd=(sd*16807)%2147483647; return sd/2147483647; };
+    for(let k=0;k<260;k++){ const x=rnd()*512,y=rnd()*512,r=6+rnd()*46,a=0.05+rnd()*0.12; g.fillStyle=rnd()<0.6?`rgba(70,52,34,${a})`:`rgba(150,120,120,${a})`; g.beginPath(); g.ellipse(x,y,r,r*(0.4+rnd()),rnd()*3,0,7); g.fill(); }
+    g.lineWidth=1.3; for(let k=0;k<60;k++){ let x=rnd()*512,y=rnd()*512; g.strokeStyle=`rgba(60,55,80,${0.15+rnd()*0.2})`; g.beginPath(); g.moveTo(x,y); for(let q=0;q<9;q++){ x+=(rnd()-0.5)*26; y+=rnd()*22; g.lineTo(x,y); } g.stroke(); }
+    for(let k=0;k<4000;k++){ g.fillStyle=`rgba(0,0,0,${rnd()*0.08})`; g.fillRect(rnd()*512,rnd()*512,2,2); }
+    WATCHER_TEX=new THREE.CanvasTexture(tc); WATCHER_TEX.wrapS=WATCHER_TEX.wrapT=THREE.RepeatWrapping; WATCHER_TEX.repeat.set(2,2); if('encoding' in WATCHER_TEX) WATCHER_TEX.encoding=THREE.sRGBEncoding; }
+  const skin=new THREE.MeshStandardMaterial({map:WATCHER_TEX,roughness:0.88}), hole=new THREE.MeshBasicMaterial({color:0x020101}), stain=new THREE.MeshStandardMaterial({color:srgb(0x1c120a),roughness:0.6});
+  const tooth=new THREE.MeshStandardMaterial({color:srgb(0xd8cfae),roughness:0.5}), glint=new THREE.MeshBasicMaterial({color:0xfff4d0,fog:false});
+  const cap=(r,l)=>{ const pts=[]; for(let i=0;i<=6;i++){ const a=-Math.PI/2+i/6*Math.PI/2; pts.push([Math.cos(a)*r,-l/2+Math.sin(a)*r]); } for(let i=0;i<=6;i++){ const a=i/6*Math.PI/2; pts.push([Math.cos(a)*r,l/2+Math.sin(a)*r]); } return lathe(pts,10); };
+  const lumpy=(geo,amt,seed)=>{ const q=geo.attributes.position; for(let k=0;k<q.count;k++){ const x=q.getX(k),y=q.getY(k),z=q.getZ(k), n=Math.sin(x*41+seed)*Math.sin(y*37+seed*2)*Math.sin(z*29+seed*3); q.setXYZ(k,x*(1+n*amt),y*(1+n*amt*0.5),z*(1+n*amt)); } geo.computeVertexNormals(); return geo; };
+  const ball=r=>new THREE.SphereGeometry(r,10,8);
+  const part=(par,geo,x,y,z,rx=0,rz=0,m=skin)=>{ const o=new THREE.Mesh(geo,m); o.position.set(x,y,z); o.rotation.set(rx,0,rz); o.castShadow=true; par.add(o); return o; };
+  const root=new THREE.Group(), body=new THREE.Group(); body.rotation.y=Math.PI; root.add(body);   // modelled facing +z
+  for(const sd of [-1,1]){ part(body,cap(0.042,0.7),sd*0.085,0.42,-0.06,0.17); part(body,ball(0.055),sd*0.087,0.8,0); part(body,cap(0.055,0.62),sd*0.09,1.12,0,-0.1,sd*0.015); part(body,ball(0.05),sd*0.085,0.04,-0.12).scale.set(1,0.45,2.6); }
+  part(body,lumpy(cap(0.095,0.08),0.05,1),0,1.45,0).scale.set(1.2,1,0.72);
+  const upper=new THREE.Group(); upper.position.y=1.45; body.add(upper);   // bends at the hips
+  part(upper,lumpy(cap(0.07,0.32),0.06,2),0,0.25,0).scale.set(1,1,0.7);
+  part(upper,lumpy(cap(0.11,0.34),0.05,3),0,0.57,-0.01,0.18).scale.set(1.15,1,0.72);
+  for(let k=0;k<9;k++) part(upper,ball(0.022),0,0.1+k*0.085,-0.075-Math.max(0,k-4)*0.02);
+  for(const sd of [-1,1]) part(upper,cap(0.05,0.2),sd*0.13,0.8,-0.02,0,sd*(Math.PI/2-0.55));
+  const neck=new THREE.Group(); neck.position.set(0,0.82,0); upper.add(neck); part(neck,cap(0.04,0.4),0,0.2,0);
+  const head=new THREE.Group(); head.position.set(0,0.42,0.05); neck.add(head);
+  const RX=0.128,RY=0.24,RZ=0.144, hm=new THREE.Mesh(lumpy(new THREE.SphereGeometry(0.16,28,20),0.03,5),skin); hm.scale.set(RX/0.16,RY/0.16,RZ/0.16); hm.castShadow=true; hm.position.y=0.14; head.add(hm);
+  const face=new THREE.Group(); face.position.y=0.14; head.add(face);
+  const onFace=(mesh,x,y,k)=>{ const q=1-(x/RX)**2-(y/RY)**2; mesh.position.set(x,y,RZ*Math.sqrt(Math.max(0,q))*k); const n=new THREE.Vector3(x/RX**2,y/RY**2,mesh.position.z/RZ**2).normalize(); mesh.lookAt(mesh.position.clone().add(n)); face.add(mesh); return mesh; };
+  for(const [sd,sz] of [[-1,1],[1,1.25]]){ onFace(new THREE.Mesh(new THREE.SphereGeometry(0.03*sz,14,10),hole),sd*0.05,0.06,0.9).scale.set(0.8,1.25,0.6);
+    onFace(new THREE.Mesh(new THREE.SphereGeometry(0.0055,6,5),glint),sd*0.05+0.004,0.062,0.985);
+    for(let q=0;q<16;q++) onFace(new THREE.Mesh(new THREE.SphereGeometry(0.0075-q*0.00035,6,5),stain),sd*0.05+Math.sin(q*1.3)*0.003,0.035-q*0.0105,0.998).scale.set(0.8,1.4,0.25); }
+  const gp=[]; for(let k=0;k<=24;k++){ const x=-0.112+k/24*0.224; gp.push([x,-0.135+3.3*x*x]); }
+  for(const [x,y] of gp){ const w=0.016*(1-Math.abs(x)/0.13)+0.004; onFace(new THREE.Mesh(new THREE.SphereGeometry(0.012,7,5),hole),x,y,0.97).scale.set(0.9,w/0.012,0.5); }
+  for(let k=1;k<24;k++){ const [x,y]=gp[k], h=0.016*(1-Math.abs(x)/0.13)+0.004;
+    onFace(new THREE.Mesh(new THREE.ConeGeometry(0.0042,0.016,4),tooth),x,y+h*0.45,0.985).rotateX(Math.PI/2);
+    onFace(new THREE.Mesh(new THREE.ConeGeometry(0.0038,0.014,4),tooth),x+0.003,y-h*0.45,0.985).rotateX(-Math.PI/2); }
+  const arms=[];
+  for(const sd of [-1,1]){ const sh=new THREE.Group(); sh.position.set(sd*0.22,0.73,-0.01); upper.add(sh);
+    part(sh,ball(0.05),0,0,0); part(sh,cap(0.036,0.62),0,-0.35,0); part(sh,ball(0.042),0,-0.69,0);
+    const fo=new THREE.Group(); fo.position.set(0,-0.69,0); sh.add(fo); part(fo,cap(0.032,0.6),0,-0.33,0); part(fo,ball(0.048),0,-0.66,0).scale.set(0.5,1.35,1.1);
+    const fingers=[]; for(let f=0;f<4;f++){ const fg=new THREE.Group(); fg.position.set(sd*0.01,-0.72,(f-1.5)*0.024); fg.rotation.set((f-1.5)*0.08,0,sd*0.05); fo.add(fg);
+      part(fg,cap(0.009,0.24),0,-0.13,0); const k2=new THREE.Group(); k2.position.set(0,-0.27,0); fg.add(k2); part(k2,ball(0.011),0,0,0); part(k2,cap(0.008,0.2),0,-0.11,0); part(k2,new THREE.ConeGeometry(0.008,0.04,5),0,-0.23,0,Math.PI,0,stain); fingers.push(k2); }
+    arms.push({sh,fo,fingers,sd}); }
+  root.userData={upper,neck,head,arms,poseAt:null};
+  watcherPose(root,'rest'); return root;
+}
+/** snaps the Watcher into a pose: 'rest', 'random' (a new unsettling pose each time you look), 'wall' / 'floor' (pinning someone) */
+function watcherPose(mesh,kind){
+  const u=mesh.userData, R=Math.random, sg=()=>R()<0.5?-1:1;
+  // per arm: [forward raise (negative = forward), outward spread], elbow bend (negative = forward)
+  let lean=0.18, nx=0.75, nz=0.25, hx=0.35, hz=1.0, arm=[[0.05,0.03],[0.05,0.03]], el=[-0.22,-0.22], curl=0.6;
+  if(kind==='random'){ lean=0.05+R()*0.35; nx=0.4+R()*0.5; nz=sg()*(0.1+R()*0.3); hx=0.1+R()*0.5; hz=sg()*(0.35+R()*0.9); curl=0.3+R()*0.9;
+    arm=[0,1].map(()=>[R()<0.25?-(0.8+R()*0.6):-0.15+R()*0.4,0.02+R()*0.18]); el=[-R()*0.7,-R()*0.7]; }
+  if(kind==='wall'){ lean=0.35; nx=0.3; nz=0; hx=0; hz=0; arm=[[-1.25,0.85],[-1.25,0.85]]; el=[-0.45,-0.45]; curl=1.0; }
+  if(kind==='floor'){ lean=1.55; nx=0.75; nz=0; hx=0; hz=0; arm=[[-0.75,0.7],[-0.75,0.7]]; el=[-0.35,-0.35]; curl=1.1; }
+  u.upper.rotation.set(lean,0,0); u.neck.rotation.set(nx,0,nz); u.head.rotation.set(hx,0,hz);
+  u.arms.forEach((A,i)=>{ A.sh.rotation.set(arm[i][0],0,A.sd*arm[i][1]); A.fo.rotation.set(el[i],0,0); A.fingers.forEach((k2,f)=>{ k2.rotation.x=curl+f*0.08; }); });
+}
 function makeEntityMesh(){
   if(!GLOW_TEX){ GLOW_TEX=radialTex('rgba(255,245,215,1)','rgba(255,245,215,0)'); HAZE_TEX=radialTex('rgba(0,0,0,0.9)','rgba(0,0,0,0)'); }
   const root=new THREE.Group();
@@ -724,7 +790,7 @@ function drawVentFX(dt,t,host){
     G.duct.userData.smilers.forEach((sp,i)=>{ const on=p.sanity>=VL.warn+(1+i*2.5)*VL.k; sp.visible=on;
       if(!on) return; const d=6.2-k*5.0+i*0.5; sp.position.set(sp.userData.x+Math.sin(t*0.7+i)*0.04,sp.userData.y,-d);
       sp.scale.setScalar(0.42); sp.material.opacity=(Math.random()<0.06?0.15:1)*(0.55+0.45*k); }); }
-  $('hud').style.opacity=(G.jump||G.ejump)?0:1;
+  $('hud').style.opacity=(G.jump||G.ejump||G.wjump)?0:1;
   // prompt
   const pr=$('prompt');
   if(!p.alive||p.isMonster&&!G.interact.length) pr.textContent='';
@@ -822,6 +888,7 @@ function beginRound(opts,myPid,net){
   for(const s of W.survivors){ s.mesh=makeSurvivorMesh(s.id); world.scene.add(s.mesh); }
   const monster=W.monster; monster.walkPhase=0; monster.mesh=makeEntityMesh(); world.scene.add(monster.mesh); if(monster.absent) monster.mesh.visible=false;
   if(W.breaker){ W.breaker.mesh=makeBreakerMesh(W.breaker); world.scene.add(W.breaker.mesh); }
+  if(W.watcher){ W.watcher.mesh=makeWatcherMesh(); world.scene.add(W.watcher.mesh); W.watcher.draw={x:W.watcher.pos.x,z:W.watcher.pos.z}; }
   for(const v of W.vents){ v.open=0; v.openT=0; v.mesh=makeVentMesh(); v.mesh.position.set(v.px+v.nx*(T/2+0.012),0,v.pz+v.nz*(T/2+0.012)); v.mesh.rotation.y=Math.atan2(v.nx,v.nz); world.scene.add(v.mesh); }
   const player=[monster,...W.survivors].find(a=>a.pid===myPid)||W.survivors[0]||monster;
   player.isPlayer=true;
@@ -880,7 +947,7 @@ function edgeTurn(dt){
 function survivorControls(p){
   if(!p.alive) return '[←] [→] switch who you spectate (the Entity too)';
   const late=lateRound();
-  if(p.downT>0) return 'KNOCKED DOWN';
+  if(p.downT>0) return G.watcher&&G.watcher.state==='pin'&&G.watcher.victim===p.id?'PINNED':'KNOCKED DOWN';
   if(p.camped) return 'THE ENTITY SAW WHERE YOU ARE';
   if((p.campT||0)>CONFIG.campWarn) return 'Staying still: revealed in '+Math.ceil(CONFIG.campTime-p.campT)+'s unless you move '+CONFIG.campRadius+'m';
   if(p.inVent) return '[E] climb out  ·  [Hold 1] look back';
@@ -965,8 +1032,8 @@ function netUpdate(dt){
 function applySnapshot(S){
   const p=G.player; G.timeLeft=S.tl; G.elapsed=S.el; G.snapEl=S.el; G.snapAt=performance.now();
   for(const r of S.s){ const a=agentById(G,r[0]); if(!a) continue;
-    const [,x,z,yaw,pitch,mode,moving,cr,leanOff,alive,vent,st,ex,san,exT,lean,lv,down,pcd,camp,cping]=r;
-    a.campT=camp||0; a.campPingT=cping||0; a.camped=a.campPingT>0; a.stamina=st; a.exhausted=!!ex; a.sanity=san; a.exhaustT=exT; a.lateVent=lv; a.downT=down; a.pushCD=pcd;
+    const [,x,z,yaw,pitch,mode,moving,cr,leanOff,alive,vent,st,ex,san,exT,lean,lv,down,pcd,camp,cping,pw]=r;
+    a.pinWall=!!pw; a.campT=camp||0; a.campPingT=cping||0; a.camped=a.campPingT>0; a.stamina=st; a.exhausted=!!ex; a.sanity=san; a.exhaustT=exT; a.lateVent=lv; a.downT=down; a.pushCD=pcd;
     const v=vent>=0?G.vents[vent]:null; if(a.inVent!==v){ if(a.inVent&&a.inVent.occupant===a) a.inVent.occupant=null; a.inVent=v; if(v) v.occupant=a; }
     if(a===p) continue;   // your own movement is predicted locally
     a.net={x,z,yaw}; if(!a.alive||a.inVent){ a.pos.x=x; a.pos.z=z; } a.pitch=pitch; a.mode=mode; a.moving=!!moving; a.crouching=!!cr; a.leanOff=leanOff; a.lean=lean||0; }
@@ -975,6 +1042,7 @@ function applySnapshot(S){
   m.frozen=!!M.frozen; m.ability=M.ability; m.seen=M.seen; m.state=M.state; if(M.look!=null) m.look=M.look;
   if(m!==p){ m.net={x:M.x,z:M.z,yaw:M.yaw}; m.pitch=M.pitch; m.mode=M.mode; m.moving=!!M.moving; m.crouching=!!M.crouching; m.lean=M.lean||0; m.leanOff=M.leanOff||0; }
   G.blackouts=S.b.map(([x,z,r,t,dur])=>({x,z,r,t,dur})); G.allDarkT=S.ad||0;
+  if(S.wt&&G.watcher){ const w=G.watcher; w.pos={x:S.wt[0],z:S.wt[1]}; w.yaw=S.wt[2]; w.state=['idle','move','pin','gone'][S.wt[3]]; w.victim=S.wt[4]; }
   if(S.br&&G.breaker){ G.breaker.cd=S.br[0]; G.breaker.levers[0].downT=S.br[1]; G.breaker.levers[1].downT=S.br[2]; G.pingT=S.br[3]; }
 }
 
@@ -1296,6 +1364,14 @@ function handleEvent(e){
       if(p.isMonster) showMsg('THEY KNOW WHERE YOU ARE',2); break; }
     case 'camp': if(me(a)){ showMsg('YOU STAYED TOO LONG. IT SAW WHERE YOU ARE.',2.5); SFX.sting(); }
       else if(p.isMonster){ showMsg((a?a.name.toUpperCase():'SOMEONE')+' IS CAMPING',1.8); SFX.ping(null); } break;
+    case 'wPin': { const w=G.watcher; if(w&&G.net){ w.state='pin'; w.victim=e.id; }
+      if(a&&G.net){ a.downT=CONFIG.watcherPin; a.pinWall=!!e.wall; if(me(a)){ a.pos={x:e.x,z:e.z}; a.yaw=e.yaw; } }
+      if(w&&w.mesh) watcherPose(w.mesh,e.wall?'wall':'floor');
+      if(me(a)){ const W2=G.watcher; G.wjump={t:0,wall:!!e.wall,yaw0:p.yaw,yaw1:W2?Math.atan2(-(W2.pos.x-p.pos.x),-(W2.pos.z-p.pos.z)):p.yaw}; G.flash=Math.max(G.flash,0.5); $('flash').style.background='#d8d0b0'; SFX.watcherShriek(null,null,1); G.shake=0.6; }
+      else if(p.isMonster) { showMsg('THE WATCHER CAUGHT SOMEONE',2.5); SFX.watcherShriek(null,null,0.18); }
+      else if(Math.hypot(e.x-camera.position.x,e.z-camera.position.z)<32) SFX.watcherShriek(e.x,e.z,0.7);
+      break; }
+    case 'wGone': if(G.watcher&&G.net) G.watcher.state='gone'; break;
     case 'ventKick': if(me(a)){ showMsg('THE VENT SPITS YOU OUT',2); G.flash=Math.max(G.flash,0.25); } break;
     case 'smilers': if(me(a)&&!G.jump){ G.jump={t:0,s:a}; SFX.scream(); } break;
     case 'caught': onCaught(e); break;
@@ -1344,6 +1420,34 @@ function drainEvents(){ if(!G) return; const evs=G.events.splice(0); for(const e
    ENTITY JUMPSCARE (plays when it catches you)
    ===================================================================== */
 const _hw=new THREE.Vector3();
+function drawWatcher(dt,host){
+  const w=G.watcher; if(!w||!w.mesh) return; const mesh=w.mesh, u=mesh.userData, gone=w.state==='gone';
+  if(G.net){ const k=1-Math.exp(-14*dt), far=Math.hypot(w.pos.x-w.draw.x,w.pos.z-w.draw.z)>3; w.draw.x=far?w.pos.x:w.draw.x+(w.pos.x-w.draw.x)*k; w.draw.z=far?w.pos.z:w.draw.z+(w.pos.z-w.draw.z)*k; }
+  else { w.draw.x=w.pos.x; w.draw.z=w.pos.z; }
+  mesh.visible=!gone; if(gone){ u.poseAt=null; return; }
+  mesh.position.set(w.draw.x,0,w.draw.z); mesh.rotation.y=w.yaw;
+  if(w.state!=='pin'){   // each time it has moved, it's in a new pose when you see it again
+    if(!u.poseAt||Math.hypot(w.draw.x-u.poseAt.x,w.draw.z-u.poseAt.z)>0.6){ u.poseAt={x:w.draw.x,z:w.draw.z}; watcherPose(mesh,u.poseAt&&u.seenOnce?'random':'rest'); u.seenOnce=true; }
+  } else u.poseAt={x:w.draw.x,z:w.draw.z};
+}
+const _wh=new THREE.Vector3(), _wd=new THREE.Vector3();
+function runWatcherJump(dt,t){
+  const J=G.wjump, p=G.player, w=G.watcher; J.t+=dt; const k=J.t;
+  if(k>CONFIG.watcherPin||!w||!p.alive){ G.wjump=null; p.yaw=J.yaw1; p.pitch=0; camera.fov=PREF.fov; camera.updateProjectionMatrix(); $('flash').style.background=''; return; }
+  const u=w.mesh.userData; w.mesh.visible=true;
+  const turn=Math.min(1,k/0.15); p.yaw=J.yaw0+angDiff(J.yaw0,J.yaw1)*(1-Math.pow(1-turn,3)); p.pitch=0;
+  const fx=-Math.sin(J.yaw1), fz=-Math.cos(J.yaw1), eye=J.wall?1.62:0.3, sh=0.05*Math.max(0.25,1-k/1.2);
+  camera.position.set(p.pos.x+(Math.random()-0.5)*sh,eye+(Math.random()-0.5)*sh,p.pos.z+(Math.random()-0.5)*sh);
+  // its face is pinned right in front of yours: it lunges in, then holds there, twitching
+  const near=J.wall?0.42:0.15, dist=near+Math.max(0,1-k/0.22)*0.7;
+  if(J.wall) _wd.set(p.pos.x+fx*dist,eye+0.04,p.pos.z+fz*dist); else _wd.set(p.pos.x+fx*dist,eye+0.62-Math.max(0,1-k/0.22)*-0.4,p.pos.z+fz*dist);
+  w.mesh.position.set(w.draw.x,0,w.draw.z); w.mesh.rotation.y=J.yaw1+Math.PI; w.mesh.updateMatrixWorld(true); u.head.getWorldPosition(_wh); _wh.y+=0.14;
+  w.mesh.position.set(w.draw.x+_wd.x-_wh.x,_wd.y-_wh.y,w.draw.z+_wd.z-_wh.z); w.mesh.updateMatrixWorld(true);
+  u.head.rotation.set(0,0,0); u.head.updateMatrixWorld(true); u.head.lookAt(camera.position); u.head.rotateZ(0.55+(Math.random()-0.5)*0.25); u.head.rotateX((Math.random()-0.5)*0.08);
+  u.arms.forEach(A=>A.fingers.forEach(f=>{ f.rotation.x=1.0+Math.random()*0.35; }));
+  camera.lookAt(_wd); camera.rotation.z+=(Math.random()-0.5)*sh*2;
+  camera.fov=PREF.fov-Math.min(1,k/0.4)*10; camera.updateProjectionMatrix();
+}
 function runEntityJump(dt,t){
   const J=G.ejump, p=G.player, m=G.monster, mm=m.mesh, u=mm.userData; J.t+=dt; const k=J.t;
   if(k>1.3){ G.ejump=null; camera.fov=PREF.fov; camera.updateProjectionMatrix(); u.maw.visible=false; u.head.add(u.maw); u.maw.position.set(0,-0.02,-0.36); u.maw.rotation.set(0,0,0); u.maw.scale.setScalar(1); u.head.children.forEach(c=>{ if(c!==u.maw) c.visible=true; }); camera.fov=74; camera.updateProjectionMatrix(); mm.rotation.order='XYZ'; return; }
@@ -1415,6 +1519,8 @@ function updateLights(dt,cx,cz){
       if(L.dt<=0){ L.don=Math.random()>0.3+0.5*close; L.dt=0.02+Math.random()*0.14*(1.2-close); }
       L.level=L.don?0.35+Math.random()*0.65*(1-close*0.5):0.015;
       if((L.x-cx)**2+(L.z-cz)**2<64) zapNear++;
+    } else if(G.watcher&&G.watcher.state!=='gone'&&Math.hypot(L.x-G.watcher.draw.x,L.z-G.watcher.draw.z)<7){   // the Watcher nearby: slow, sickly flicker
+      L.wt=(L.wt||0)-dt; if(L.wt<=0){ L.won=Math.random()<0.7; L.wt=L.won?0.2+Math.random()*0.9:0.05+Math.random()*0.25; } L.level=L.won?0.55:0.04;
     } else if(L.state==='flicker'){
       L.t-=dt; if(L.t<=0){ L.on=!L.on; L.t=L.on?(Math.random()<0.25?1.5+Math.random()*3:0.04+Math.random()*0.35):0.03+Math.random()*0.22; }
       L.level=L.on?1:0.05;
@@ -1503,7 +1609,7 @@ function frame(now){
 function update(dt){
   const p=G.player, m=G.monster;
   updatePlayer(dt);   // your own movement, predicted right away
-  p.input={x:p.pos.x,z:p.pos.z,yaw:p.yaw,pitch:p.pitch,mode:p.mode,moving:p.moving,crouch:p.crouching,lean:p.lean||0,leanOff:p.leanOff||0};
+  p.input={x:p.pos.x,z:p.pos.z,yaw:p.yaw,pitch:p.pitch,mode:p.mode,moving:p.moving,crouch:p.crouching,lean:p.lean||0,leanOff:p.leanOff||0,lb:(!p.isMonster&&p.alive&&!p.inVent&&!G.ejump&&!G.wjump&&keys.Digit1)?1:0};
   if(G.attackReq){ pushAction({a:'attack',type:G.attackReq,el:viewTime()}); G.attackReq=null; }
   if(G.net) netUpdate(dt); else step(G,dt);   // offline: run the round here. online: the server runs it
   drainEvents(); if(!G) return;
@@ -1545,8 +1651,8 @@ function draw(dt){
   let host=p, eye;
   if(!p.alive&&G.spectate>=0){ if(G.spectate===ENTITY_ID){ if(!m.absent) host=m; else cycleSpectate(); }
     else { const s=G.survivors.find(s=>s.id===G.spectate); if(s&&s.alive) host=s; else cycleSpectate(); } }
-  if(host===p){ const crouch=!!p.crouching; G.eye+=((p.downT>0?0.42:p.isMonster&&!p.disguised?(crouch?1.5:2.45):(crouch?1.0:1.62))-G.eye)*Math.min(1,dt*(p.downT>0?16:10)); eye=G.eye;
-    const back=(!p.isMonster&&p.alive&&!p.inVent&&!G.ejump&&keys.Digit1)?Math.PI:0;
+  if(host===p){ const crouch=!!p.crouching; G.eye+=((p.downT>0&&!p.pinWall?0.42:p.isMonster&&!p.disguised?(crouch?1.5:2.45):(crouch?1.0:1.62))-G.eye)*Math.min(1,dt*(p.downT>0?16:10)); eye=G.eye;
+    const back=(!p.isMonster&&p.alive&&!p.inVent&&!G.ejump&&!G.wjump&&keys.Digit1)?Math.PI:0;
     G.lookBack=(G.lookBack||0)+(back-(G.lookBack||0))*(1-Math.exp(-22*dt));
     camera.rotation.y=p.yaw+G.lookBack; camera.rotation.x=back?0:p.pitch; }
   else if(host===m){ G.camYaw+=angDiff(G.camYaw,m.yaw)*Math.min(1,dt*7); const e2=m.disguised?(m.crouching?1.0:1.62):(m.crouching?1.5:2.45); G.eye+=(e2-G.eye)*Math.min(1,dt*10); eye=G.eye;
@@ -1580,7 +1686,7 @@ function draw(dt){
   // meshes
   for(const s of G.survivors){ if(!s.alive) continue; s.mesh.visible=s!==host&&!s.inVent;   // hiders are inside the wall, not standing in front of it
     s.mesh.position.set(s.pos.x,0,s.pos.z); s.mesh.rotation.order='YXZ'; s.mesh.rotation.y=s.yaw; if(s.mesh.visible) animateSuit(s,dt,t);
-    const fk=s.downT>0?1:0, u=s.mesh.userData; u.fall=(u.fall||0)+(fk-(u.fall||0))*(1-Math.exp(-(fk?16:5)*dt)); s.mesh.rotation.x=u.fall*1.35; }   // shoved: topples over
+    const fk=s.downT>0&&!s.pinWall?1:0, u=s.mesh.userData; u.fall=(u.fall||0)+(fk-(u.fall||0))*(1-Math.exp(-(fk?16:5)*dt)); s.mesh.rotation.x=u.fall*1.35; }   // shoved: topples over
   const mm=m.mesh; mm.visible=!m.absent; mm.position.set(m.pos.x,0,m.pos.z); mm.rotation.set(0,m.yaw,0);
   const revealing=m.revealT>0, showFake=m.disguised||(revealing&&Math.random()<m.revealT/CONFIG.revealTime);
   if(G.mimicMesh){ const fa=G.mimicAgent; G.mimicMesh.visible=showFake&&host!==m; G.mimicMesh.position.set(m.pos.x+(revealing?(Math.random()-0.5)*0.15:0),0,m.pos.z); G.mimicMesh.rotation.y=m.yaw;
@@ -1593,6 +1699,8 @@ function draw(dt){
   const eStep=Math.floor(m.walkPhase/Math.PI); if(m.lastStep!==undefined&&eStep!==m.lastStep&&m.vel>0.8&&!m.disguised){ if(m===p) SFX.step(null,null,m.crouching?0.04:0.12,false,true); else if(Math.hypot(m.pos.x-cam0.x,m.pos.z-cam0.z)<30) SFX.step(m.pos.x,m.pos.z,m.crouching?0.18:0.6,!los(cam0.x,cam0.z,m.pos.x,m.pos.z),false); } m.lastStep=eStep;
   if(G.vm){ G.vm.visible=host===p&&!m.disguised; animateEntityViewArms(G.vm,m,dt,t); }
   if(G.ejump) runEntityJump(dt,t);
+  drawWatcher(dt,host);
+  if(G.wjump) runWatcherJump(dt,t);
   for(const c of G.corpses) updateCorpse(c,dt,G.elapsed);
   updateAtmosphere(dt,camera.position); updateLights(dt,host.pos.x,host.pos.z); updateMotes(G.motes,camera.position,dt,t);
   // HUD
@@ -1610,7 +1718,7 @@ function draw(dt){
   // no giveaway while it's mimicking or mid-unveil
   if(!host.isMonster&&host.alive&&!m.frozen&&!G.over&&!m.disguised&&!(m.revealT>0)){ const d=dist2(host.pos,m.pos); fear=clamp(1-d/CONFIG.terrorRadius,0,1);
     if(fear>0){ G.beatT-=dt; if(G.beatT<=0){ G.beatT=0.36+(1-fear)*0.85; const v=0.15+0.5*fear; SFX.thump(v); SFX.thump(v*0.7,0.17); } } }
-  if(G.ejump) fear=1;
+  if(G.ejump||(G.wjump&&G.wjump.t<0.8)) fear=1;
   $('vignette').style.opacity=(fear*0.75).toFixed(2); G.fear=fear;
   G.flash=Math.max(0,G.flash-dt*0.7); $('flash').style.opacity=G.flash.toFixed(2);
   // monster sound cues
@@ -1681,6 +1789,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   TINT_WARM:{get:()=>TINT_WARM,configurable:true},
   UnrealBloomPass:{get:()=>UnrealBloomPass,configurable:true},
   VIEW:{get:()=>VIEW, set:v=>{VIEW=v;},configurable:true},
+  WATCHER_TEX:{get:()=>WATCHER_TEX, set:v=>{WATCHER_TEX=v;},configurable:true},
   _ce:{get:()=>_ce,configurable:true},
   _cm:{get:()=>_cm,configurable:true},
   _cp:{get:()=>_cp,configurable:true},
@@ -1725,6 +1834,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   drawBreaker:{get:()=>drawBreaker,configurable:true},
   drawCampMarks:{get:()=>drawCampMarks,configurable:true},
   drawVentFX:{get:()=>drawVentFX,configurable:true},
+  drawWatcher:{get:()=>drawWatcher,configurable:true},
   edgeTurn:{get:()=>edgeTurn,configurable:true},
   endRound:{get:()=>endRound,configurable:true},
   entitySpeed:{get:()=>entitySpeed,configurable:true},
@@ -1765,6 +1875,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   makeTextures:{get:()=>makeTextures,configurable:true},
   makeVentMesh:{get:()=>makeVentMesh,configurable:true},
   makeWallTex:{get:()=>makeWallTex,configurable:true},
+  makeWatcherMesh:{get:()=>makeWatcherMesh,configurable:true},
   mkCanvas:{get:()=>mkCanvas,configurable:true},
   mouseIn:{get:()=>mouseIn, set:v=>{mouseIn=v;},configurable:true},
   mouseX:{get:()=>mouseX, set:v=>{mouseX=v;},configurable:true},
@@ -1806,6 +1917,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   rosterBotNames:{get:()=>rosterBotNames,configurable:true},
   roundSeed:{get:()=>roundSeed,configurable:true},
   runEntityJump:{get:()=>runEntityJump,configurable:true},
+  runWatcherJump:{get:()=>runWatcherJump,configurable:true},
   saveSettings:{get:()=>saveSettings,configurable:true},
   setAnomalies:{get:()=>setAnomalies,configurable:true},
   setBots:{get:()=>setBots,configurable:true},
@@ -1843,6 +1955,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   ventLimits:{get:()=>ventLimits,configurable:true},
   ventSideOK:{get:()=>ventSideOK,configurable:true},
   viewTime:{get:()=>viewTime,configurable:true},
+  watcherPose:{get:()=>watcherPose,configurable:true},
   catchSurvivor:{get:()=>(...a)=>{ bindRound(G); const r=SIM.DEBUG.catchSurvivor(...a); drainEvents(); return r; },configurable:true},
   toggleMimic:{get:()=>(...a)=>{ bindRound(G); const r=SIM.DEBUG.toggleMimic(...a); drainEvents(); return r; },configurable:true},
   entityAttack:{get:()=>(...a)=>{ bindRound(G); const r=SIM.DEBUG.entityAttack(...a); drainEvents(); return r; },configurable:true},

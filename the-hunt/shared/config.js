@@ -80,6 +80,13 @@ export const CONFIG = {
   leverHold: 3,            // BREAKER: a pulled lever stays down this long; both down (2 different players) = fire
   breakerCooldown: 30,     //   then it recharges for this long
   pingTime: 3,             //   survivors see the Entity through walls (red dot) this long
+  watcherSpeed: 5.0,       // THE WATCHER: glide speed while nobody is looking (m/s)
+  watcherCatch: 0.95,      //   pins you when it gets this close
+  watcherPin: 2,           //   pinned this long
+  watcherGone: 15,         //   then it's gone this long before turning up somewhere else
+  watcherSanity: 0.75,     //   a pin fills your vent meter to at least this much
+  watcherView: 0.95,       //   half-angle (rad) of a survivor's view that freezes it
+  watcherSight: 24,        //   ...out to this far
   campRadius: 5,           // staying inside this radius (m)...
   campTime: 20,            //   ...this long pings you to the Entity
   campPingTime: 3,         //   the Entity sees them for this long (red dot), then it counts again

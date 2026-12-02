@@ -111,6 +111,7 @@ export function createRound(o) {
     timeLeft: CONFIG.roundTime, elapsed: 0, over: false, winner: null, events: [] };
   W.nextBlackout = CONFIG.freezeTime + 12 + W.boRng() * 15;
   G = W;
+  if (CONFIG.watcher) { W.watcher = { pos: { x: 0, z: 0 }, yaw: 0, state: 'idle', t: 0, path: [], radius: 0.3, victim: -1, rng: makeRng(o.seed + '#watcher'), cells, repathT: 0 }; placeWatcher(W.watcher); }
   return W;
 }
 export const agentById = (W, id) => id === ENTITY_ID ? W.monster : W.survivors.find(s => s.id === id);
@@ -135,7 +136,7 @@ export function step(W, dt) {
   for (const s of W.survivors) if (s.alive && !s.human) updateBotSurvivor(s, dt);
   if (!m.human && !m.absent) updateMonsterBot(m, dt);
   if (!m.absent && !m.frozen) { m.seenT -= dt; if (m.seenT <= 0) { m.seenT = 0.1; m.seen = W.survivors.filter(s => s.alive && !s.inVent && canSee(m, s)).map(s => s.id); } }
-  updateSanity(dt); updateVentRips(dt); updateBlackouts(dt); updateBreaker(dt);
+  updateSanity(dt); updateVentRips(dt); updateBlackouts(dt); updateBreaker(dt); if (W.watcher && !m.frozen) updateWatcher(W.watcher, dt);
   if (W.lagComp) recordHistory(W);
   // win check
   const alive = W.survivors.filter(s => s.alive).length;
@@ -291,6 +292,7 @@ export function updateStamina(s, dt) {
 }
 function applyHuman(a, inp, dt) {
   if (!a.alive) return;
+  a.lookBack = !!inp.lb;
   a.yaw = +inp.yaw || 0; a.pitch = clamp(+inp.pitch || 0, -1.35, 1.35); a.lean = clamp(+inp.lean || 0, -1, 1); a.leanOff = clamp(+inp.leanOff || 0, -(a.isMonster ? CONFIG.leanEntity : CONFIG.leanSurvivor), a.isMonster ? CONFIG.leanEntity : CONFIG.leanSurvivor);
   const stuck = a.inVent || a.jumpT != null || a.downT > 0 || (a.isMonster && (a.frozen || a.ripT > 0));
   if (stuck) { a.moving = false; a.mode = 'idle'; a.crouching = false; a.budget = 0; if (!a.isMonster) updateStamina(a, dt); return; }
@@ -325,6 +327,60 @@ function doAction(a, act) {
 /** true if the agent is on the vent's open side of the wall (not behind it) with a clear line to it */
 export function ventSideOK(a, v) {
   return (a.pos.x - v.px) * v.nx + (a.pos.z - v.pz) * v.nz > 0.05 && los(a.pos.x, a.pos.z, v.front.x, v.front.z);
+}
+/* ---------- THE WATCHER ----------
+   A tall figure that only moves while no survivor is looking at it. It glides to the nearest survivor
+   and pins them (to a wall if one is right there, otherwise to the floor), then vanishes and turns up elsewhere. */
+function looksAt(s, p) {
+  if (!s.alive || s.inVent) return false;
+  const dx = p.x - s.pos.x, dz = p.z - s.pos.z, d = Math.hypot(dx, dz); if (d > CONFIG.watcherSight) return false;
+  const yaw = s.yaw + (s.lookBack ? Math.PI : 0), fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  if (d > 0.5 && (fx * dx + fz * dz) / d < Math.cos(CONFIG.watcherView)) return false;
+  return los(s.pos.x, s.pos.z, p.x, p.z, 0.05);
+}
+function placeWatcher(w) {   // somewhere nobody can see, well away from everyone
+  const N = MAP.N, S = MAP.S, alive = G.survivors.filter(s => s.alive);
+  for (let gap = 18; gap >= 0; gap -= 3) for (let k = 0; k < 120; k++) {
+    const c = w.cells[Math.floor(w.rng() * w.cells.length)], p = { x: (c % N + 0.5) * S, z: (((c / N) | 0) + 0.5) * S };
+    if (alive.every(s => dist2(s.pos, p) >= gap && !looksAt(s, p))) { w.pos = p; w.yaw = w.rng() * 6.28; w.path = []; return; } }
+}
+function wallNear(p) {   // closest wall direction within reach, for a wall pin
+  let best = null;
+  for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+    for (let d = 0.3; d <= 1.25; d += 0.05) if (!los(p.x, p.z, p.x + dx * d, p.z + dz * d, 0.02)) { if (!best || d < best.d) best = { dx, dz, d }; break; } }
+  return best;
+}
+function pinSurvivor(w, v) {
+  const wall = wallNear(v.pos);
+  if (wall) {   // slammed back against the wall, it's right in your face
+    v.pos.x += wall.dx * (wall.d - 0.36); v.pos.z += wall.dz * (wall.d - 0.36); collide(v.pos, v.radius);
+    v.yaw = Math.atan2(wall.dx, wall.dz);
+    w.pos = { x: v.pos.x - wall.dx * 0.62, z: v.pos.z - wall.dz * 0.62 };
+  } else {      // thrown to the floor, it stands over you
+    const dx = w.pos.x - v.pos.x, dz = w.pos.z - v.pos.z, d = Math.hypot(dx, dz) || 1;
+    w.pos = { x: v.pos.x + dx / d * 0.55, z: v.pos.z + dz / d * 0.55 }; collide(w.pos, 0.25);
+  }
+  w.yaw = Math.atan2(-(v.pos.x - w.pos.x), -(v.pos.z - w.pos.z));
+  w.state = 'pin'; w.t = CONFIG.watcherPin; w.victim = v.id; w.path = [];
+  v.downT = Math.max(v.downT || 0, CONFIG.watcherPin); v.pinWall = !!wall; v.moving = false; v.mode = 'idle'; v.path = [];
+  if (!v.human) { v.state = 'flee'; v.fleeT = 4; v.think = 0; }
+  v.sanity = Math.max(v.sanity, CONFIG.watcherSanity * ventLimits().death);   // no hiding in a vent right after
+  emit({ t: 'wPin', id: v.id, wall: wall ? 1 : 0, x: r2(v.pos.x), z: r2(v.pos.z), yaw: r2(v.yaw) });
+}
+function updateWatcher(w, dt) {
+  w.moving = false;
+  if (w.state === 'gone') { w.t -= dt; if (w.t <= 0) { placeWatcher(w); w.state = 'idle'; } return; }
+  if (w.state === 'pin') { w.t -= dt; const v = agentById(G, w.victim);
+    if (w.t <= 0 || !v || !v.alive) { w.state = 'gone'; w.t = CONFIG.watcherGone; w.victim = -1; if (v) v.pinWall = false; emit({ t: 'wGone', x: r2(w.pos.x), z: r2(w.pos.z) }); }
+    return; }
+  const alive = G.survivors.filter(s => s.alive);
+  let tgt = null, td = 1e9; for (const s of alive) { if (s.inVent) continue; const d = dist2(w.pos, s.pos); if (d < td) { td = d; tgt = s; } }
+  if (alive.some(s => looksAt(s, w.pos))) { w.state = 'idle'; if (tgt) turnToward(w, Math.atan2(-(tgt.pos.x - w.pos.x), -(tgt.pos.z - w.pos.z)), dt * 1.5); return; }   // frozen while watched
+  if (!tgt) return;
+  w.state = 'move'; w.repathT -= dt;
+  if (w.repathT <= 0 || !w.path.length) { w.path = pathToPoint(w, tgt.pos); w.repathT = 0.4; }
+  w.moving = followPath(w, CONFIG.watcherSpeed, dt);
+  if (td < CONFIG.watcherCatch + 0.4 && dist2(w.pos, tgt.pos) < CONFIG.watcherCatch && !(tgt.downT > 0) && tgt.jumpT == null) pinSurvivor(w, tgt);
 }
 /** camping: a survivor who stays within CONFIG.campRadius for CONFIG.campTime (vent time included) gets pinged
     to the Entity for CONFIG.campPingTime, then the count starts over if they're still there */
@@ -709,10 +765,11 @@ export function snapshot(W) {
   return {
     tl: r2(W.timeLeft), el: r2(W.elapsed),
     s: W.survivors.map(s => [s.id, r2(s.pos.x), r2(s.pos.z), r2(s.yaw), r2(s.pitch), s.mode, s.moving ? 1 : 0, s.crouching ? 1 : 0, r2(s.leanOff || 0), s.alive ? 1 : 0,
-      s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0), r2(s.campT || 0), r2(s.campPingT || 0)]),
+      s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0), r2(s.campT || 0), r2(s.campPingT || 0), s.pinWall ? 1 : 0]),
     m: { x: r2(m.pos.x), z: r2(m.pos.z), yaw: r2(m.yaw), pitch: r2(m.pitch), lean: r2(m.lean || 0), leanOff: r2(m.leanOff || 0), mode: m.mode, moving: m.moving ? 1 : 0, crouching: m.crouching ? 1 : 0, state: m.state,
       disguised: m.disguised ? 1 : 0, look: m.look, revealT: r2(m.revealT), burstT: r2(m.burstT), burstCD: r2(m.burstCD), mimicCD: r2(m.mimicCD), biteCD: r2(m.biteCD),
       swipeCD: r2(m.swipeCD), pounceT: r2(m.pounceT || 0), ripCD: r2(m.ripCD), ripT: r2(m.ripT), cooldown: r2(m.cooldown), atkLock: r2(m.atkLock), frozen: m.frozen ? 1 : 0, ability: m.ability, seen: m.seen },
+    wt: W.watcher ? [r2(W.watcher.pos.x), r2(W.watcher.pos.z), r2(W.watcher.yaw), ['idle', 'move', 'pin', 'gone'].indexOf(W.watcher.state), W.watcher.victim] : null,
     b: W.blackouts.map(b => [r2(b.x), r2(b.z), r2(b.r), r2(b.t), r2(b.dur)]), ad: r2(W.allDarkT || 0), br: W.breaker ? [r2(W.breaker.cd), r2(W.breaker.levers[0].downT), r2(W.breaker.levers[1].downT), r2(W.pingT || 0)] : null,
   };
 }
