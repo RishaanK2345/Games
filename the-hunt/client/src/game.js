@@ -11,7 +11,7 @@ import { hashSeed, makeRng, clamp, dist2 } from '../../shared/rng.js';
 import { generateMap, neighbors, bfs, pathFrom } from '../../shared/mapgen.js';
 import { MAP, BOXES, setWorld, buildColliders, cellOf, nearby, pointBlocked, collide, los } from '../../shared/physics.js';
 import { ANOMALIES, pickAnomaly, anomalySetting } from '../../shared/anomalies.js';
-import { updateLastLight, lastLightFrac, createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
+import { updateLastLight, lastLightFrac, mimicLight, createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
 import * as SIM from '../../shared/sim.js';
 import { BOT_NAMES, botNames as rosterBotNames, cleanName, GAME_VERSION } from '../../shared/roster.js';
 import { SERVER_URL, joinRoom } from './net.js';
@@ -488,12 +488,13 @@ function watcherPose(mesh,kind){
 }
 /* LAST LIGHT flashlights: your own is a spotlight on the camera; everyone else's is a spotlight (high gfx),
    a faint beam cone and a lens glow that shows through the dark (not through walls) */
+function toggleFlash(){ const p=G.player; p.flashWant=!p.flashWant; if(p.flashWant&&!(p.battery>0)) p.flashWant=false; SFX.click(null,null,0.1); }
 function makeFlashlights(W,scene){
   if(!GLOW_TEX){ GLOW_TEX=radialTex('rgba(255,245,215,1)','rgba(255,245,215,0)'); HAZE_TEX=radialTex('rgba(0,0,0,0.9)','rgba(0,0,0,0)'); }
   const mk=()=>{ const sp=new THREE.SpotLight(srgb(0xfff1d0),0,17,0.42,0.55,1.4); sp.target=new THREE.Object3D(); return sp; };
   W.myFlash=mk(); W.myFlash.position.set(0.18,-0.2,0); W.myFlash.target.position.set(0.05,-0.15,-6); camera.add(W.myFlash); camera.add(W.myFlash.target);
   const cone=new THREE.ConeGeometry(1.25,6.5,20,1,true); cone.translate(0,-3.25,0); cone.rotateX(Math.PI/2);   // apex at the lens, opening along -z
-  for(const sv of W.survivors){ const g=new THREE.Group(); scene.add(g);
+  for(const sv of [...W.survivors,W.monster]){ const g=new THREE.Group(); scene.add(g);
     const beam=new THREE.Mesh(cone,new THREE.MeshBasicMaterial({color:srgb(0xffe9b8),transparent:true,opacity:0.055,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false})); g.add(beam);
     const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:GLOW_TEX,color:srgb(0xfff1d0),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false})); glow.scale.setScalar(0.5); g.add(glow);
     let sp=null; if(HI()){ sp=mk(); sp.position.set(0,0,0); sp.target.position.set(0,0,-6); g.add(sp); g.add(sp.target); }
@@ -501,8 +502,8 @@ function makeFlashlights(W,scene){
 }
 function drawFlashlights(host){
   const W=G; if(!W.lastLight) return; const p=W.player;
-  W.myFlash.intensity=(host===p&&!p.isMonster&&p.alive&&p.flashOn&&!p.inVent)?3.2:0;
-  for(const sv of W.survivors){ const R=sv.flashRig; if(!R) continue; const on=sv.alive&&sv.flashOn&&!sv.inVent;
+  W.myFlash.intensity=(host===p&&(!p.isMonster||p.disguised)&&p.alive!==false&&p.flashOn&&!p.inVent)?3.2:0;
+  for(const sv of [...W.survivors,W.monster]){ const R=sv.flashRig; if(!R) continue; const on=sv.alive!==false&&sv.flashOn&&!sv.inVent&&(!sv.isMonster||sv.disguised);
     if(sv===host){ R.g.visible=false; if(host!==p&&on){ W.myFlash.intensity=3.2; } continue; }
     R.g.visible=on; if(!on) continue;
     const yaw=sv.yaw, pitch=sv.pitch||0, eye=(sv.crouching||sv.mode==='crouch')?0.95:1.45, rx=sv.mesh?sv.mesh.position.x:sv.pos.x, rz=sv.mesh?sv.mesh.position.z:sv.pos.z;
@@ -930,6 +931,7 @@ function beginRound(opts,myPid,net){
   for(const v of W.vents) addInteractable({pos:v.face,range:1.5,
     label:a=>(v.broken||!ventSideOK(a,v))?null:a.isMonster?(G.monster.disguised?null:G.monster.ripCD>0?'Rip open vent ('+Math.ceil(G.monster.ripCD)+'s)':'Rip open vent'):(v.occupant||a.ventCD>0||!canHide(a))?null:'Enter vent'});
   canvas.style.filter='';
+  { const md=document.querySelector('#abilityPick .card[data-ab="mimic"] .d'); if(md){ if(!md.dataset.base) md.dataset.base=md.innerHTML; md.innerHTML=md.dataset.base+(W.lastLight?'<br><b>LAST LIGHT:</b> no swipe. [2] is a flashlight, like theirs.':''); } }
   $('apAnom').innerHTML=W.anomaly.name?`This round: <b>${W.anomaly.name}</b> · ${W.anomaly.desc}`:'This round: no anomaly';
   $('abilityPick').classList.toggle('hidden',!player.isMonster); if(player.isMonster) setTimeout(renderAbilityPick,0);
   $('role').textContent=player.isMonster?'You are the Entity':'You are a Survivor';
@@ -978,7 +980,7 @@ function survivorControls(p){
   if(p.camped) return 'THE ENTITY SAW WHERE YOU ARE';
   if((p.campT||0)>CONFIG.campWarn) return 'Staying still: revealed in '+Math.ceil(CONFIG.campTime-p.campT)+'s unless you move '+CONFIG.campRadius+'m';
   if(p.inVent) return '[E] climb out  ·  [Hold 1] look back';
-  return [...(G.lastLight?['[Q] flashlight']:[]),p.exhausted?'[Shift] sprint '+Math.ceil(p.exhaustT||0)+'s':'[Shift] sprint','[C] crouch',p.pushCD>0?'[F] shove '+Math.ceil(p.pushCD)+'s':'[F] shove','[Space+A/D] lean','[Hold 1] look back',late?'[E] vent ('+CONFIG.lateVentTime+'s limit)':'[E] vent'].join('  ·  ');
+  return [...(G.lastLight?['[2] flashlight']:[]),p.exhausted?'[Shift] sprint '+Math.ceil(p.exhaustT||0)+'s':'[Shift] sprint','[C] crouch',p.pushCD>0?'[F] shove '+Math.ceil(p.pushCD)+'s':'[F] shove','[Space+A/D] lean','[Hold 1] look back',late?'[E] vent ('+CONFIG.lateVentTime+'s limit)':'[E] vent'].join('  ·  ');
 }
 function updateLookUI(){
   const inRound=!!(G&&!G.over&&!G.menuOpen);
@@ -989,12 +991,12 @@ canvas.addEventListener('mousedown',e=>{
   if(!G||G.over) return;
   if(!locked&&!noLock){ lockPointer(true); return; }
   dragging=true;
-  if(G.player.isMonster) G.attackReq=e.button===2?'swipe':'bite'; else if(!G.player.alive) cycleSpectate();
+  if(G.player.isMonster){ if(e.button===2&&mimicLight(G.monster)) return; G.attackReq=e.button===2?'swipe':'bite'; } else if(!G.player.alive) cycleSpectate();
 });
 addEventListener('mouseup',()=>{ dragging=false; });
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('keydown',e=>{ if(G&&G.menuOpen&&!G.over){ if(e.code==='Escape'&&noLock) resumeGame(); return; }   // menu open: no game input
-  keys[e.code]=true; if(G&&!G.paused&&!G.player.alive&&!G.player.isMonster&&(e.code==='ArrowRight'||e.code==='ArrowLeft')){ e.preventDefault(); cycleSpectate(e.code==='ArrowRight'?1:-1); } if(e.code==='Space'&&G&&!G.paused) e.preventDefault(); if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&!e.repeat&&G&&!G.over&&!G.paused&&G.player.isMonster) pushAction({a:'ability'}); if(e.code==='KeyE'&&!e.repeat) tryInteract(); if(e.code==='KeyQ'&&!e.repeat&&G&&!G.paused&&!G.over&&G.lastLight&&!G.player.isMonster&&G.player.alive&&!G.player.inVent){ const p=G.player; p.flashWant=!p.flashWant; if(p.flashWant&&!(p.battery>0)) p.flashWant=false; SFX.click(null,null,0.1); } if(e.code==='KeyF'&&!e.repeat&&G&&!G.over&&!G.paused&&!G.player.isMonster&&G.player.alive) pushAction({a:'push'}); if(G&&!G.paused&&G.player.isMonster&&!e.repeat){ if(G.monster.frozen){ if(e.code==='Digit1') chooseAbility(G.monster,'dash'); if(e.code==='Digit2') chooseAbility(G.monster,'mimic'); } else { if(e.code==='Digit1') G.attackReq='bite'; if(e.code==='Digit2') G.attackReq='swipe'; } } if(e.code==='Space'&&G&&!G.player.alive) cycleSpectate(); if(e.code==='Escape'&&G&&noLock&&!G.over){ if(G.menuOpen) resumeGame(); else pauseGame(); } });
+  keys[e.code]=true; if(G&&!G.paused&&!G.player.alive&&!G.player.isMonster&&(e.code==='ArrowRight'||e.code==='ArrowLeft')){ e.preventDefault(); cycleSpectate(e.code==='ArrowRight'?1:-1); } if(e.code==='Space'&&G&&!G.paused) e.preventDefault(); if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&!e.repeat&&G&&!G.over&&!G.paused&&G.player.isMonster) pushAction({a:'ability'}); if(e.code==='KeyE'&&!e.repeat) tryInteract(); if(e.code==='Digit2'&&!e.repeat&&G&&!G.paused&&!G.over&&G.lastLight&&!G.player.isMonster&&G.player.alive&&!G.player.inVent) toggleFlash(); if(e.code==='KeyF'&&!e.repeat&&G&&!G.over&&!G.paused&&!G.player.isMonster&&G.player.alive) pushAction({a:'push'}); if(G&&!G.paused&&G.player.isMonster&&!e.repeat){ if(G.monster.frozen){ if(e.code==='Digit1') chooseAbility(G.monster,'dash'); if(e.code==='Digit2') chooseAbility(G.monster,'mimic'); } else { if(e.code==='Digit1') G.attackReq='bite'; if(e.code==='Digit2'){ if(mimicLight(G.monster)){ if(G.monster.disguised) toggleFlash(); else showMsg('FLASHLIGHT: ONLY WHILE DISGUISED',1.4); } else G.attackReq='swipe'; } } } if(e.code==='Space'&&G&&!G.player.alive) cycleSpectate(); if(e.code==='Escape'&&G&&noLock&&!G.over){ if(G.menuOpen) resumeGame(); else pauseGame(); } });
 addEventListener('keyup',e=>{ keys[e.code]=false; });
 addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; });
 document.querySelectorAll('.opt[data-g]').forEach(b=>b.addEventListener('click',()=>{ document.querySelectorAll(`.opt[data-g="${b.dataset.g}"]`).forEach(o=>o.classList.remove('on')); b.classList.add('on'); SET[b.dataset.g]=(b.dataset.g==='time'||b.dataset.g==='size')?+b.dataset.v:b.dataset.v; }));
@@ -1066,7 +1068,7 @@ function applySnapshot(S){
     a.net={x,z,yaw}; if(!a.alive||a.inVent){ a.pos.x=x; a.pos.z=z; } a.pitch=pitch; a.mode=mode; a.moving=!!moving; a.crouching=!!cr; a.leanOff=leanOff; a.lean=lean||0; }
   const m=G.monster, M=S.m;
   for(const k of ['revealT','burstT','burstCD','mimicCD','biteCD','swipeCD','ripCD','ripT','cooldown','atkLock','pounceT']) m[k]=M[k];
-  m.frozen=!!M.frozen; m.ability=M.ability; m.seen=M.seen; m.state=M.state; if(M.look!=null) m.look=M.look;
+  m.frozen=!!M.frozen; m.ability=M.ability; m.flashOn=!!M.fl; if(M.bat>=0) m.battery=M.bat; m.seen=M.seen; m.state=M.state; if(M.look!=null) m.look=M.look;
   if(m!==p){ m.net={x:M.x,z:M.z,yaw:M.yaw}; m.pitch=M.pitch; m.mode=M.mode; m.moving=!!M.moving; m.crouching=!!M.crouching; m.lean=M.lean||0; m.leanOff=M.leanOff||0; }
   G.blackouts=S.b.map(([x,z,r,t,dur])=>({x,z,r,t,dur})); G.allDarkT=S.ad||0;
   if(S.wt&&G.watcher){ const w=G.watcher; w.pos={x:S.wt[0],z:S.wt[1]}; w.yaw=S.wt[2]; w.state=['idle','move','pin','gone'][S.wt[3]]; w.victim=S.wt[4]; }
@@ -1402,7 +1404,7 @@ function handleEvent(e){
       else if(Math.hypot(e.x-camera.position.x,e.z-camera.position.z)<32) SFX.watcherShriek(e.x,e.z,0.7);
       break; }
     case 'flash': if(a&&G.net) a.flashOn=!!e.on;
-      if(me(a)){ if(e.dead){ p.flashWant=false; showMsg('YOUR FLASHLIGHT DIED',1.6); } }
+      if(me(a)){ if(!e.on) p.flashWant=false; if(e.dead) showMsg('YOUR FLASHLIGHT DIED',1.6); }
       else if(a&&Math.hypot(a.pos.x-camera.position.x,a.pos.z-camera.position.z)<14) SFX.click(a.pos.x,a.pos.z,0.12);   // the Entity can hear it
       break;
     case 'wGone': if(G.watcher&&G.net) G.watcher.state='gone'; break;
@@ -1533,7 +1535,7 @@ function updateAtmosphere(dt,cam){
   G.scene.fog.color.copy(FOG).lerp(FOG_RED,r).multiplyScalar(1-0.85*dk); G.scene.background.copy(G.scene.fog.color);
   if(G.fogBase===undefined) G.fogBase={near:G.scene.fog.near,far:G.scene.fog.far};
   const farB=G.fogBase.far*(ent?1+(CONFIG.entityRedVision-1)*r:1);
-  G.scene.fog.near=G.fogBase.near*(1-G.darkK)+0.5*G.darkK; const myFl=!ent&&G.player.alive&&G.player.flashOn&&!G.player.inVent; G.scene.fog.far=farB*(1-G.darkK)+((ent?CONFIG.entityDarkVision+CONFIG.lastDarkBonus*lastLightFrac()-(LL?2:0):CONFIG.darkVision+(LL?3:0))+2+(myFl?8:0))*G.darkK;   // inside a blackout you only see a few meters
+  G.scene.fog.near=G.fogBase.near*(1-G.darkK)+0.5*G.darkK; const myFl=(!ent||G.player.disguised)&&G.player.alive!==false&&G.player.flashOn&&!G.player.inVent; G.scene.fog.far=farB*(1-G.darkK)+((ent?CONFIG.entityDarkVision+CONFIG.lastDarkBonus*lastLightFrac()-(LL?2:0):CONFIG.darkVision+(LL?3:0))+2+(myFl?8:0))*G.darkK;   // inside a blackout you only see a few meters
 }
 
 /* =====================================================================
@@ -1749,7 +1751,7 @@ function draw(dt){
   else if(G.msgT>0){ G.msgT-=dt; if(G.msgT<=0) $('msg').textContent=''; }
   else if(!p.alive) $('msg').textContent=G.spectate===ENTITY_ID?'◄  watching THE ENTITY  ►':G.spectate>=0?'◄  spectating '+(G.survivors.find(s=>s.id===G.spectate)||{}).name+'  ►':'';
   else $('msg').textContent='';
-  if(p.isMonster){ const cd=(n,k,v)=>`[${k}] ${n} `+(v>0?v.toFixed(1)+'s':'ready'); $('cool').textContent=m.frozen?'':[cd('Bite','1',m.biteCD),cd('Swipe','2',m.swipeCD),m.ability==='mimic'?(m.disguised?'DISGUISED · [1] pounce · [Shift] unveil':m.revealT>0?'UNVEILING…':cd('Mimic','Shift',m.mimicCD)):(m.burstT>0?'BURST!':cd('Dash','Shift',m.burstCD)),cd('Rip vent','E',m.ripCD)].join('   ·   '); }
+  if(p.isMonster){ const cd=(n,k,v)=>`[${k}] ${n} `+(v>0?v.toFixed(1)+'s':'ready'); $('cool').textContent=m.frozen?'':[cd('Bite','1',m.biteCD),(mimicLight(m)?'[2] flashlight'+(m.disguised?'':' (disguised)'):cd('Swipe','2',m.swipeCD)),m.ability==='mimic'?(m.disguised?'DISGUISED · [1] pounce · [Shift] unveil':m.revealT>0?'UNVEILING…':cd('Mimic','Shift',m.mimicCD)):(m.burstT>0?'BURST!':cd('Dash','Shift',m.burstCD)),cd('Rip vent','E',m.ripCD)].join('   ·   '); }
   $('cross').style.display=p.alive?'':'none';
   // heartbeat + vignette (survivor view)
   let fear=0;
@@ -1920,6 +1922,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   makeVentMesh:{get:()=>makeVentMesh,configurable:true},
   makeWallTex:{get:()=>makeWallTex,configurable:true},
   makeWatcherMesh:{get:()=>makeWatcherMesh,configurable:true},
+  mimicLight:{get:()=>mimicLight,configurable:true},
   mkCanvas:{get:()=>mkCanvas,configurable:true},
   mouseIn:{get:()=>mouseIn, set:v=>{mouseIn=v;},configurable:true},
   mouseX:{get:()=>mouseX, set:v=>{mouseX=v;},configurable:true},
@@ -1982,6 +1985,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   syncSettingsUI:{get:()=>syncSettingsUI,configurable:true},
   tmpCol:{get:()=>tmpCol,configurable:true},
   toTex:{get:()=>toTex,configurable:true},
+  toggleFlash:{get:()=>toggleFlash,configurable:true},
   tryInteract:{get:()=>tryInteract,configurable:true},
   turnToward:{get:()=>turnToward,configurable:true},
   update:{get:()=>update,configurable:true},

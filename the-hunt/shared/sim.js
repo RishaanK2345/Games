@@ -116,7 +116,7 @@ export function createRound(o) {
     map.lights.forEach((L, i) => { if (L.state !== 'dead') live.push(i); });
     const order = live.map(i => ({ i, at: t0 + r() * (t1 - t0) })).sort((a, b) => a.at - b.at); if (order.length) order[order.length - 1].at = t1;
     W.lastLight = { order, next: 0, total: order.length, dead: 0 }; W.lastDark = new Uint8Array(N * N); computeDark(W);
-    for (const s of survivors) { s.battery = CONFIG.flashBattery; s.flashOn = false; }
+    for (const s of [...survivors, monster]) { s.battery = CONFIG.flashBattery; s.flashOn = false; }   // the Mimic gets one too (in place of swipe)
   }
   if (CONFIG.watcher) { W.watcher = { pos: { x: 0, z: 0 }, yaw: 0, state: 'idle', t: 0, path: [], radius: 0.3, victim: -1, rng: makeRng(o.seed + '#watcher'), cells, repathT: 0 }; placeWatcher(W.watcher); }
   return W;
@@ -300,7 +300,7 @@ export function updateStamina(s, dt) {
 function applyHuman(a, inp, dt) {
   if (!a.alive) return;
   a.lookBack = !!inp.lb;
-  if (a.battery != null) { const on = !!inp.fl && a.battery > 0 && !a.inVent; if (on !== !!a.flashOn) { a.flashOn = on; emit({ t: 'flash', id: a.id, on: on ? 1 : 0 }); } }
+  if (a.battery != null) { const on = !!inp.fl && a.battery > 0 && canLight(a); if (on !== !!a.flashOn) { a.flashOn = on; emit({ t: 'flash', id: a.id, on: on ? 1 : 0 }); } }
   a.yaw = +inp.yaw || 0; a.pitch = clamp(+inp.pitch || 0, -1.35, 1.35); a.lean = clamp(+inp.lean || 0, -1, 1); a.leanOff = clamp(+inp.leanOff || 0, -(a.isMonster ? CONFIG.leanEntity : CONFIG.leanSurvivor), a.isMonster ? CONFIG.leanEntity : CONFIG.leanSurvivor);
   const stuck = a.inVent || a.jumpT != null || a.downT > 0 || (a.isMonster && (a.frozen || a.ripT > 0));
   if (stuck) { a.moving = false; a.mode = 'idle'; a.crouching = false; a.budget = 0; if (!a.isMonster) updateStamina(a, dt); return; }
@@ -391,6 +391,8 @@ function updateWatcher(w, dt) {
   if (td < CONFIG.watcherCatch + 0.4 && dist2(w.pos, tgt.pos) < CONFIG.watcherCatch && !(tgt.downT > 0) && tgt.jumpT == null) pinSurvivor(w, tgt);
 }
 /* ---------- LAST LIGHT ---------- */
+export const mimicLight = m => !!(G && G.lastLight && m.isMonster && m.ability === 'mimic');   // LAST LIGHT Mimic: flashlight instead of swipe
+const canLight = a => a.alive !== false && !a.inVent && (!a.isMonster || (mimicLight(a) && a.disguised));
 function computeDark(W) {
   const N = W.map.N, S = W.map.S, lit = new Uint8Array(N * N);
   for (const L of W.map.lights) if (L.state !== 'dead') lit[Math.min(N - 1, Math.floor(L.x / S)) + Math.min(N - 1, Math.floor(L.z / S)) * N] = 1;
@@ -406,9 +408,9 @@ export function updateLastLight(W) {
 }
 export const lastLightFrac = () => G && G.lastLight && G.lastLight.total ? G.lastLight.dead / G.lastLight.total : 0;
 function updateFlashlights(dt) {
-  for (const s of G.survivors) { if (s.battery == null) continue;
-    if (!s.alive || s.inVent) s.flashOn = false;
-    if (!s.human && s.alive && !s.inVent) {   // bots: light on when it's dark around them and they're on the move
+  for (const s of [...G.survivors, G.monster]) { if (s.battery == null) continue;
+    if (!canLight(s)) { if (s.flashOn) { s.flashOn = false; emit({ t: 'flash', id: s.id, on: 0 }); } }
+    if (!s.human && canLight(s)) {   // bots: light on when it's dark around them and they're on the move
       const want = isDark(s.pos) && s.battery > 4 && (s.moving || s.state === 'flee');
       if (want !== s.flashOn && (s.flashT = (s.flashT || 0) - dt) <= 0) { s.flashOn = want; s.flashT = 1.5; emit({ t: 'flash', id: s.id, on: want ? 1 : 0 }); } }
     if (s.flashOn) { s.battery = Math.max(0, s.battery - dt); if (s.battery <= 0) { s.flashOn = false; emit({ t: 'flash', id: s.id, on: 0, dead: 1 }); } }
@@ -619,7 +621,7 @@ function updateMonsterBot(m, dt) {
       m.goal = null; m.path = []; if (m.state !== 'patrol') { m.state = 'patrol'; m.yaw += Math.PI * 0.6; } }
   }
   m.moving = moved;
-  if (m.biteCD <= 0 && attackTarget(m, 'bite')) entityAttack(m, 'bite'); else if (!m.disguised && m.swipeCD <= 0 && attackTarget(m, 'swipe')) entityAttack(m, 'swipe');
+  if (m.biteCD <= 0 && attackTarget(m, 'bite')) entityAttack(m, 'bite'); else if (!m.disguised && !mimicLight(m) && m.swipeCD <= 0 && attackTarget(m, 'swipe')) entityAttack(m, 'swipe');
 }
 
 /* =====================================================================
@@ -689,6 +691,7 @@ function withRewind(viewEl, fn) {
 }
 function entityAttack(m, type, viewEl) {
   if (m.frozen || G.over || m.atkLock > 0 || m.ripT > 0) return false;
+  if (type === 'swipe' && mimicLight(m)) return false;   // LAST LIGHT Mimic: its swipe became a flashlight (and 2 never pounces)
   if (m.disguised) {   // POUNCE: unveil and bite in one move, with extra reach
     if (m.biteCD > 0) return false;
     const s = m.human ? withRewind(viewEl, () => attackTarget(m, 'bite')) : attackTarget(m, 'bite');   // reach = pounceRange while disguised
@@ -802,7 +805,7 @@ export function snapshot(W) {
       s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0), r2(s.campT || 0), r2(s.campPingT || 0), s.pinWall ? 1 : 0, s.flashOn ? 1 : 0, r2(s.battery == null ? -1 : s.battery)]),
     m: { x: r2(m.pos.x), z: r2(m.pos.z), yaw: r2(m.yaw), pitch: r2(m.pitch), lean: r2(m.lean || 0), leanOff: r2(m.leanOff || 0), mode: m.mode, moving: m.moving ? 1 : 0, crouching: m.crouching ? 1 : 0, state: m.state,
       disguised: m.disguised ? 1 : 0, look: m.look, revealT: r2(m.revealT), burstT: r2(m.burstT), burstCD: r2(m.burstCD), mimicCD: r2(m.mimicCD), biteCD: r2(m.biteCD),
-      swipeCD: r2(m.swipeCD), pounceT: r2(m.pounceT || 0), ripCD: r2(m.ripCD), ripT: r2(m.ripT), cooldown: r2(m.cooldown), atkLock: r2(m.atkLock), frozen: m.frozen ? 1 : 0, ability: m.ability, seen: m.seen },
+      swipeCD: r2(m.swipeCD), pounceT: r2(m.pounceT || 0), ripCD: r2(m.ripCD), ripT: r2(m.ripT), cooldown: r2(m.cooldown), atkLock: r2(m.atkLock), frozen: m.frozen ? 1 : 0, ability: m.ability, fl: m.flashOn ? 1 : 0, bat: r2(m.battery == null ? -1 : m.battery), seen: m.seen },
     wt: W.watcher ? [r2(W.watcher.pos.x), r2(W.watcher.pos.z), r2(W.watcher.yaw), ['idle', 'move', 'pin', 'gone'].indexOf(W.watcher.state), W.watcher.victim] : null,
     b: W.blackouts.map(b => [r2(b.x), r2(b.z), r2(b.r), r2(b.t), r2(b.dur)]), ad: r2(W.allDarkT || 0), br: W.breaker ? [r2(W.breaker.cd), r2(W.breaker.levers[0].downT), r2(W.breaker.levers[1].downT), r2(W.pingT || 0)] : null,
   };

@@ -10,7 +10,7 @@ export const ANOMALIES=[
   {id:'shift',name:'WRONG WAY',desc:'The halls rearrange themselves. Don\'t trust the way you came.',w:2,apply:c=>{ c.wallShifts=true; }},
   {id:'phantoms',name:'PHANTOMS',desc:'You keep hearing someone. There is no one there.',w:2,apply:c=>{ c.phantoms=true; }},
   {id:'watcher',name:'THE WATCHER',desc:'Something tall is standing in the halls. It only moves when no one is watching.',w:2,apply:c=>{ c.watcher=true; }},
-  {id:'lastlight',name:'LAST LIGHT',desc:'The lights are dying one by one. By the end, only flashlights are left. [Q]',w:2,apply:c=>{ c.lastLight=true; }},
+  {id:'lastlight',name:'LAST LIGHT',desc:'The lights are dying one by one. By the end, only flashlights are left. [2]',w:2,apply:c=>{ c.lastLight=true; }},
   {id:'vents',name:'VENT INFESTATION',desc:'Vents everywhere, and the smilers are restless.',w:2,apply:c=>{ c.ventDensity=0.065; c.ventWarn=9; c.ventSmilers=13; c.ventDeath=17; }},
 ];
 /** enabled: false = off, true = random, or an anomaly id to force that one */
