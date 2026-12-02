@@ -414,17 +414,28 @@ function buildScene(map){
   // dust in the air
   const DN=450, pos=new Float32Array(DN*3); for(let i=0;i<DN;i++){ pos[i*3]=(Math.random()-0.5)*16; pos[i*3+1]=0.2+Math.random()*2.7; pos[i*3+2]=(Math.random()-0.5)*16; }
   const mg=new THREE.BufferGeometry(); mg.setAttribute('position',new THREE.BufferAttribute(pos,3));
-  const motes=new THREE.Points(mg,new THREE.PointsMaterial({color:new THREE.Color(1.4,1.3,1.05),size:0.011,transparent:true,opacity:0.32,depthWrite:false})); motes.frustumCulled=false; scene.add(motes);
+  mg.setAttribute('color',new THREE.BufferAttribute(new Float32Array(DN*3).fill(1),3));   // per-speck brightness: dust only shows where there's light
+  const motes=new THREE.Points(mg,new THREE.PointsMaterial({color:new THREE.Color(1.4,1.3,1.05),vertexColors:true,size:0.011,transparent:true,opacity:0.32,depthWrite:false,blending:THREE.AdditiveBlending})); motes.frustumCulled=false; scene.add(motes);
   return {scene,panels,pool,motes,hemi,wallSlots};
 }
+const _mf=new THREE.Vector3(), _mb=[];
 function updateMotes(motes,cam,dt,t){
-  const a=motes.geometry.attributes.position, d=a.array;
+  const a=motes.geometry.attributes.position, d=a.array, c=motes.geometry.attributes.color.array;
+  // flashlight beams that can light dust: yours, plus anyone else's that's on
+  _mb.length=0; const p=G.player;
+  if(G.lastLight){ if(G.myFlash&&G.myFlash.intensity>0){ camera.getWorldDirection(_mf); _mb.push({x:cam.x,y:cam.y,z:cam.z,dx:_mf.x,dy:_mf.y,dz:_mf.z}); }
+    for(const sv of [...G.survivors,G.monster]){ const R=sv.flashRig; if(!R||!R.g.visible) continue; const e=R.g.matrixWorld.elements; _mb.push({x:e[12],y:e[13],z:e[14],dx:-e[8],dy:-e[9],dz:-e[10]}); } }
+  const cosB=Math.cos(0.45), R2=14;
   for(let i=0;i<a.count;i++){ const j=i*3;
     d[j]+=Math.sin(t*0.3+i)*dt*0.06; d[j+1]+=(Math.sin(t*0.5+i*1.7)*0.04-0.012)*dt; d[j+2]+=Math.cos(t*0.27+i*0.7)*dt*0.06;
     if(d[j]-cam.x>8) d[j]-=16; else if(d[j]-cam.x<-8) d[j]+=16;
     if(d[j+2]-cam.z>8) d[j+2]-=16; else if(d[j+2]-cam.z<-8) d[j+2]+=16;
-    if(d[j+1]<0.1) d[j+1]=2.9; else if(d[j+1]>2.95) d[j+1]=0.15; }
-  a.needsUpdate=true;
+    if(d[j+1]<0.1) d[j+1]=2.9; else if(d[j+1]>2.95) d[j+1]=0.15;
+    let k=isDark({x:d[j],z:d[j+2]})?0:1;   // lit room: visible as before. dark: gone...
+    for(const b of _mb){ const vx=d[j]-b.x, vy=d[j+1]-b.y, vz=d[j+2]-b.z, L=Math.hypot(vx,vy,vz); if(L>R2||L<0.15) continue;   // ...unless it's drifting through a beam
+      const cs=(vx*b.dx+vy*b.dy+vz*b.dz)/L; if(cs<cosB) continue; k=Math.max(k,1.8*(1-L/R2)*Math.min(1,(cs-cosB)/0.04)); }
+    c[j]=c[j+1]=c[j+2]=k; }
+  a.needsUpdate=true; motes.geometry.attributes.color.needsUpdate=true;
 }
 function radialTex(inner,outer){ const c=document.createElement('canvas'); c.width=c.height=64; const g=c.getContext('2d'); const gr=g.createRadialGradient(32,32,0,32,32,32); gr.addColorStop(0,inner); gr.addColorStop(1,outer); g.fillStyle=gr; g.fillRect(0,0,64,64); return new THREE.CanvasTexture(c); }
 let GLOW_TEX=null, HAZE_TEX=null;
