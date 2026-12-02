@@ -878,7 +878,7 @@ function edgeTurn(dt){
 }
 /** the survivor's control strip at the bottom of the screen (live: shows exhaustion, vent state, spectating) */
 function survivorControls(p){
-  if(!p.alive) return '[←] [→] switch who you spectate';
+  if(!p.alive) return '[←] [→] switch who you spectate (the Entity too)';
   const late=lateRound();
   if(p.inVent) return '[E] climb out  ·  [Hold 1] look back';
   if(p.downT>0) return 'KNOCKED DOWN';
@@ -1234,7 +1234,8 @@ function onCaught(e){
   else if(G.player.isMonster) showMsg('CAUGHT '+s.name.toUpperCase(),1.2);
 }
 function cycleSpectate(dir){ dir=dir||1;
-  const alive=G.survivors.filter(s=>s.alive&&!s.isPlayer); if(!alive.length){ G.spectate=-1; return; }
+  const alive=G.survivors.filter(s=>s.alive&&!s.isPlayer); if(!G.monster.absent) alive.push(G.monster);   // dead survivors can watch the Entity too
+  if(!alive.length){ G.spectate=-1; return; }
   const idx=alive.findIndex(s=>s.id===G.spectate); const next=alive[((idx<0?(dir>0?-1:0):idx)+dir+alive.length)%alive.length]; G.spectate=next.id; G.camYaw=next.yaw;
 }
 function endRound(winner,time){
@@ -1518,7 +1519,7 @@ function drawBreaker(dt){
 }
 /** the ping: a red dot on the Entity, visible through walls, for survivors (and spectators) */
 function placePingDot(){
-  if(!G) return; const dot=$('pingDot'), show=G.pingT>0&&!G.player.isMonster&&!G.over&&!G.monster.absent;
+  if(!G) return; const dot=$('pingDot'), show=G.pingT>0&&!G.player.isMonster&&!G.over&&!G.monster.absent&&G.spectate!==ENTITY_ID;
   dot.classList.toggle('hidden',!show); if(!show) return;
   camera.updateMatrixWorld(); const v=new THREE.Vector3(G.monster.pos.x,1.6,G.monster.pos.z).project(camera), behind=v.z>1;
   let x=(v.x*0.5+0.5)*innerWidth, y=(-v.y*0.5+0.5)*innerHeight; if(behind){ x=innerWidth-x; y=innerHeight-24; }
@@ -1529,11 +1530,14 @@ function draw(dt){
   const p=G.player, m=G.monster, t=G.elapsed;
   // camera host
   let host=p, eye;
-  if(!p.alive&&G.spectate>=0){ const s=G.survivors.find(s=>s.id===G.spectate); if(s&&s.alive) host=s; else cycleSpectate(); }
+  if(!p.alive&&G.spectate>=0){ if(G.spectate===ENTITY_ID){ if(!m.absent) host=m; else cycleSpectate(); }
+    else { const s=G.survivors.find(s=>s.id===G.spectate); if(s&&s.alive) host=s; else cycleSpectate(); } }
   if(host===p){ const crouch=!!p.crouching; G.eye+=((p.downT>0?0.42:p.isMonster&&!p.disguised?(crouch?1.5:2.45):(crouch?1.0:1.62))-G.eye)*Math.min(1,dt*(p.downT>0?16:10)); eye=G.eye;
     const back=(!p.isMonster&&p.alive&&!p.inVent&&!G.ejump&&keys.Digit1)?Math.PI:0;
     G.lookBack=(G.lookBack||0)+(back-(G.lookBack||0))*(1-Math.exp(-22*dt));
     camera.rotation.y=p.yaw+G.lookBack; camera.rotation.x=back?0:p.pitch; }
+  else if(host===m){ G.camYaw+=angDiff(G.camYaw,m.yaw)*Math.min(1,dt*7); const e2=m.disguised?(m.crouching?1.0:1.62):(m.crouching?1.5:2.45); G.eye+=(e2-G.eye)*Math.min(1,dt*10); eye=G.eye;
+    camera.rotation.y=G.camYaw; camera.rotation.x=m.disguised?0:-0.12; }   // watching the Entity: its height, looking slightly down like it does
   else { G.camYaw+=angDiff(G.camYaw,host.yaw)*Math.min(1,dt*5); eye=(host.crouching||host.mode==='crouch')?1.0:1.62; camera.rotation.y=G.camYaw; camera.rotation.x=0; }
   if(!G.ejump){ const f=(host===p&&p.isMonster&&m.burstT>0)?PREF.fov+16:PREF.fov; if(Math.abs(camera.fov-f)>0.05){ camera.fov+=(f-camera.fov)*Math.min(1,dt*8); camera.updateProjectionMatrix(); } }
   // animation clocks driven by actual movement (no foot sliding), footsteps synced to the feet
@@ -1571,7 +1575,7 @@ function draw(dt){
     if(G.mimicMesh.visible) animateSuit(fa,dt,t);
     if(m.disguised&&Math.floor(fa.stepPhase)!==b4&&fa.vel>0.6&&!m.crouching&&m!==p&&Math.hypot(m.pos.x-camera.position.x,m.pos.z-camera.position.z)<24) SFX.step(m.pos.x,m.pos.z,0.22,!los(camera.position.x,camera.position.z,m.pos.x,m.pos.z),false); }
   if(m.disguised||(revealing&&showFake)) mm.visible=false;
-  mm.userData.spine[0].pv.visible=!(m.isPlayer&&host===p); mm.userData.legs[0].th.pv.parent.parent.children[0].visible=!(m.isPlayer&&host===p); mm.userData.haze.forEach(h=>h.visible=!(m.isPlayer&&host===p));
+  mm.userData.spine[0].pv.visible=!(host===m); mm.userData.legs[0].th.pv.parent.parent.children[0].visible=!(host===m); mm.userData.haze.forEach(h=>h.visible=!(host===m));
   animateEntity(m,dt,t);
   const eStep=Math.floor(m.walkPhase/Math.PI); if(m.lastStep!==undefined&&eStep!==m.lastStep&&m.vel>0.8&&!m.disguised){ if(m===p) SFX.step(null,null,m.crouching?0.04:0.12,false,true); else if(Math.hypot(m.pos.x-cam0.x,m.pos.z-cam0.z)<30) SFX.step(m.pos.x,m.pos.z,m.crouching?0.18:0.6,!los(cam0.x,cam0.z,m.pos.x,m.pos.z),false); } m.lastStep=eStep;
   if(G.vm){ G.vm.visible=host===p&&!m.disguised; animateEntityViewArms(G.vm,m,dt,t); }
@@ -1584,7 +1588,7 @@ function draw(dt){
   if(!p.isMonster){ $('stam').style.width=(p.stamina*100)+'%'; $('stam').classList.toggle('tired',p.exhausted); $('cool').textContent=survivorControls(p); }
   if(m.frozen) $('msg').textContent=(p.isMonster?'Feast begins in ':'Hunt begins in ')+Math.ceil(CONFIG.freezeTime-G.elapsed);
   else if(G.msgT>0){ G.msgT-=dt; if(G.msgT<=0) $('msg').textContent=''; }
-  else if(!p.alive) $('msg').textContent=G.spectate>=0?'◄  spectating '+(G.survivors.find(s=>s.id===G.spectate)||{}).name+'  ►':'';
+  else if(!p.alive) $('msg').textContent=G.spectate===ENTITY_ID?'◄  watching THE ENTITY  ►':G.spectate>=0?'◄  spectating '+(G.survivors.find(s=>s.id===G.spectate)||{}).name+'  ►':'';
   else $('msg').textContent='';
   if(p.isMonster){ const cd=(n,k,v)=>`[${k}] ${n} `+(v>0?v.toFixed(1)+'s':'ready'); $('cool').textContent=m.frozen?'':[cd('Bite','1',m.biteCD),cd('Swipe','2',m.swipeCD),m.ability==='mimic'?(m.disguised?'DISGUISED · [1] pounce · [Shift] unveil':m.revealT>0?'UNVEILING…':cd('Mimic','Shift',m.mimicCD)):(m.burstT>0?'BURST!':cd('Dash','Shift',m.burstCD)),cd('Rip vent','E',m.ripCD)].join('   ·   '); }
   $('cross').style.display=p.alive?'':'none';
