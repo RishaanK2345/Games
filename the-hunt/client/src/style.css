@@ -77,3 +77,6 @@
   .credit{position:fixed;left:14px;bottom:10px;font-size:11px;letter-spacing:1px;color:#e8dca0;opacity:.45;pointer-events:none}
   .pingDot{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#ff2a1a;box-shadow:0 0 0 3px rgba(255,42,26,.35),0 0 18px 6px rgba(255,30,20,.6);pointer-events:none;z-index:15;animation:pd .5s ease-in-out infinite}
   @keyframes pd{50%{transform:scale(1.35)}}
+
+#abilityPick .apAnom{text-align:center;font-size:13px;color:#d8c98a;opacity:.9;margin:-4px 0 12px;letter-spacing:.5px}
+#abilityPick .apAnom b{color:#f3c96b;letter-spacing:2px}

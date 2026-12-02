@@ -87,6 +87,11 @@ export const CONFIG = {
   watcherSanity: 0.75,     //   a pin fills your vent meter to at least this much
   watcherView: 0.95,       //   half-angle (rad) of a survivor's view that freezes it
   watcherSight: 24,        //   ...out to this far
+  flashBattery: 70,        // LAST LIGHT: seconds of flashlight
+  flashRecharge: 0.15,     //   battery back per second while it's off
+  flashSight: 22,          //   a lit flashlight gives you away from this far in the dark
+  lastLightAt: 30,         //   the last light dies with this much time left
+  lastDarkBonus: 4,        //   the Entity's dark vision grows by up to this much as the lights die
   campRadius: 5,           // staying inside this radius (m)...
   campTime: 20,            //   ...this long pings you to the Entity
   campPingTime: 3,         //   the Entity sees them for this long (red dot), then it counts again

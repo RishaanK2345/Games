@@ -11,7 +11,7 @@ import { hashSeed, makeRng, clamp, dist2 } from '../../shared/rng.js';
 import { generateMap, neighbors, bfs, pathFrom } from '../../shared/mapgen.js';
 import { MAP, BOXES, setWorld, buildColliders, cellOf, nearby, pointBlocked, collide, los } from '../../shared/physics.js';
 import { ANOMALIES, pickAnomaly, anomalySetting } from '../../shared/anomalies.js';
-import { createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
+import { updateLastLight, lastLightFrac, createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
 import * as SIM from '../../shared/sim.js';
 import { BOT_NAMES, botNames as rosterBotNames, cleanName, GAME_VERSION } from '../../shared/roster.js';
 import { SERVER_URL, joinRoom } from './net.js';
@@ -224,6 +224,8 @@ const SFX={
     const n=c.createBufferSource(); n.buffer=this.noise; const bp=c.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=2000+Math.random()*3000; bp.Q.value=2; n.connect(bp); bp.connect(g); n.start(t,Math.random()*0.5,0.15);
     const o=c.createOscillator(); o.type='square'; o.frequency.value=120; const og=c.createGain(); og.gain.value=0.35; o.connect(og); og.connect(g); o.start(t); o.stop(t+0.12);
   },
+  click(x,z,vol){ if(!this.ok()) return; const c=this.ctx,t=c.currentTime;   // flashlight switch
+    for(const [f,d] of [[2600,0],[1700,0.035]]){ const o=c.createOscillator(), g=c.createGain(); o.type='square'; o.frequency.value=f; this.env(g,t+d,0.001,(vol||0.12),0.03); this._out(g,x,z); o.connect(g); o.start(t+d); o.stop(t+d+0.06); } },
   clank(){ if(!this.ok()) return; const c=this.ctx,t=c.currentTime,g=c.createGain(); this.env(g,t,0.003,0.25,0.3); g.connect(this.master);
     const n=c.createBufferSource(); n.buffer=this.noise; const bp=c.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=2600; bp.Q.value=4; n.connect(bp); bp.connect(g); n.start(t,0,0.3);
     [880,1390,2210].forEach(f=>{ const o=c.createOscillator(); o.frequency.value=f; const og=c.createGain(); og.gain.value=0.25; o.connect(og); og.connect(g); o.start(t); o.stop(t+0.35); }); },
@@ -483,6 +485,29 @@ function watcherPose(mesh,kind){
   if(kind==='floor'){ lean=1.55; nx=0.75; nz=0; hx=0; hz=0; arm=[[-0.75,0.7],[-0.75,0.7]]; el=[-0.35,-0.35]; curl=1.1; }
   u.upper.rotation.set(lean,0,0); u.neck.rotation.set(nx,0,nz); u.head.rotation.set(hx,0,hz);
   u.arms.forEach((A,i)=>{ A.sh.rotation.set(arm[i][0],0,A.sd*arm[i][1]); A.fo.rotation.set(el[i],0,0); A.fingers.forEach((k2,f)=>{ k2.rotation.x=curl+f*0.08; }); });
+}
+/* LAST LIGHT flashlights: your own is a spotlight on the camera; everyone else's is a spotlight (high gfx),
+   a faint beam cone and a lens glow that shows through the dark (not through walls) */
+function makeFlashlights(W,scene){
+  if(!GLOW_TEX){ GLOW_TEX=radialTex('rgba(255,245,215,1)','rgba(255,245,215,0)'); HAZE_TEX=radialTex('rgba(0,0,0,0.9)','rgba(0,0,0,0)'); }
+  const mk=()=>{ const sp=new THREE.SpotLight(srgb(0xfff1d0),0,17,0.42,0.55,1.4); sp.target=new THREE.Object3D(); return sp; };
+  W.myFlash=mk(); W.myFlash.position.set(0.18,-0.2,0); W.myFlash.target.position.set(0.05,-0.15,-6); camera.add(W.myFlash); camera.add(W.myFlash.target);
+  const cone=new THREE.ConeGeometry(1.25,6.5,20,1,true); cone.translate(0,-3.25,0); cone.rotateX(Math.PI/2);   // apex at the lens, opening along -z
+  for(const sv of W.survivors){ const g=new THREE.Group(); scene.add(g);
+    const beam=new THREE.Mesh(cone,new THREE.MeshBasicMaterial({color:srgb(0xffe9b8),transparent:true,opacity:0.055,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false})); g.add(beam);
+    const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:GLOW_TEX,color:srgb(0xfff1d0),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false})); glow.scale.setScalar(0.5); g.add(glow);
+    let sp=null; if(HI()){ sp=mk(); sp.position.set(0,0,0); sp.target.position.set(0,0,-6); g.add(sp); g.add(sp.target); }
+    sv.flashRig={g,beam,glow,sp}; g.visible=false; }
+}
+function drawFlashlights(host){
+  const W=G; if(!W.lastLight) return; const p=W.player;
+  W.myFlash.intensity=(host===p&&!p.isMonster&&p.alive&&p.flashOn&&!p.inVent)?3.2:0;
+  for(const sv of W.survivors){ const R=sv.flashRig; if(!R) continue; const on=sv.alive&&sv.flashOn&&!sv.inVent;
+    if(sv===host){ R.g.visible=false; if(host!==p&&on){ W.myFlash.intensity=3.2; } continue; }
+    R.g.visible=on; if(!on) continue;
+    const yaw=sv.yaw, pitch=sv.pitch||0, eye=(sv.crouching||sv.mode==='crouch')?0.95:1.45, rx=sv.mesh?sv.mesh.position.x:sv.pos.x, rz=sv.mesh?sv.mesh.position.z:sv.pos.z;
+    R.g.position.set(rx-Math.sin(yaw)*0.25+Math.cos(yaw)*0.16,eye,rz-Math.cos(yaw)*0.25-Math.sin(yaw)*0.16); R.g.rotation.set(pitch-0.08,yaw,0,'YXZ');
+    R.glow.material.opacity=0.75+Math.random()*0.1; if(R.sp) R.sp.intensity=2.6; }
 }
 function makeEntityMesh(){
   if(!GLOW_TEX){ GLOW_TEX=radialTex('rgba(255,245,215,1)','rgba(255,245,215,0)'); HAZE_TEX=radialTex('rgba(0,0,0,0.9)','rgba(0,0,0,0)'); }
@@ -894,6 +919,7 @@ function beginRound(opts,myPid,net){
   player.isPlayer=true;
   while(camera.children.length) camera.remove(camera.children[0]); world.scene.add(camera); camera.fov=PREF.fov; camera.updateProjectionMatrix();
   let vm=null; if(player.isMonster){ vm=makeEntityViewArms(); camera.add(vm); }
+  if(W.lastLight) makeFlashlights(W,world.scene);   // after the camera is cleared: your own flashlight rides on it
   G=Object.assign(W,world,{player,vm,net,interact:[],corpses:[],redK:0,darkK:0,redAnnounced:false,jump:null,duct:null,insane:0,paused:false,
      spectate:-1,camYaw:player.yaw,feed:[],msgT:0,beatT:0,poolT:0,flash:0,eye:player.isMonster?2.45:1.62,attackReq:false,noiseCues:[],stingCD:0,alerted:false,sendT:0});
   if(W.breaker) W.breaker.levers.forEach((L,i)=>addInteractable({pos:L,range:1.35,label:a=>{ const B=G.breaker;
@@ -904,11 +930,12 @@ function beginRound(opts,myPid,net){
   for(const v of W.vents) addInteractable({pos:v.face,range:1.5,
     label:a=>(v.broken||!ventSideOK(a,v))?null:a.isMonster?(G.monster.disguised?null:G.monster.ripCD>0?'Rip open vent ('+Math.ceil(G.monster.ripCD)+'s)':'Rip open vent'):(v.occupant||a.ventCD>0||!canHide(a))?null:'Enter vent'});
   canvas.style.filter='';
+  $('apAnom').innerHTML=W.anomaly.name?`This round: <b>${W.anomaly.name}</b> · ${W.anomaly.desc}`:'This round: no anomaly';
   $('abilityPick').classList.toggle('hidden',!player.isMonster); if(player.isMonster) setTimeout(renderAbilityPick,0);
   $('role').textContent=player.isMonster?'You are the Entity':'You are a Survivor';
   const anomaly=W.anomaly;
   $('seedTag').textContent='seed: '+String(W.seed).replace(/-(\d+)$/,'  ·  round $1')+(net?'  ·  online':'');
-  const an=$('anomaly'); if(anomaly.name){ $('anTitle').textContent=anomaly.name; $('anDesc').textContent=anomaly.desc; an.classList.remove('hidden'); an.style.opacity=1; const g0=G; setTimeout(()=>{ if(G===g0) an.style.opacity=0; },7000); } else an.classList.add('hidden');
+  const an=$('anomaly'); if(anomaly.name){ $('anTitle').textContent=anomaly.name; $('anDesc').textContent=anomaly.desc; an.classList.remove('hidden'); an.style.opacity=1; const g0=G; setTimeout(()=>{ if(G===g0) an.style.opacity=0; },player.isMonster?CONFIG.freezeTime*1000:7000); } else an.classList.add('hidden');
   $('stamWrap').classList.toggle('hidden',player.isMonster);
   $('feed').innerHTML='';
   ['menu','end','pause','lobby'].forEach(id=>$(id).classList.add('hidden')); $('hud').classList.remove('hidden');
@@ -951,7 +978,7 @@ function survivorControls(p){
   if(p.camped) return 'THE ENTITY SAW WHERE YOU ARE';
   if((p.campT||0)>CONFIG.campWarn) return 'Staying still: revealed in '+Math.ceil(CONFIG.campTime-p.campT)+'s unless you move '+CONFIG.campRadius+'m';
   if(p.inVent) return '[E] climb out  ·  [Hold 1] look back';
-  return [p.exhausted?'[Shift] sprint '+Math.ceil(p.exhaustT||0)+'s':'[Shift] sprint','[C] crouch',p.pushCD>0?'[F] shove '+Math.ceil(p.pushCD)+'s':'[F] shove','[Space+A/D] lean','[Hold 1] look back',late?'[E] vent ('+CONFIG.lateVentTime+'s limit)':'[E] vent'].join('  ·  ');
+  return [...(G.lastLight?['[Q] flashlight '+Math.round(100*(p.battery||0)/CONFIG.flashBattery)+'%'+(p.flashOn?' ON':'')]:[]),p.exhausted?'[Shift] sprint '+Math.ceil(p.exhaustT||0)+'s':'[Shift] sprint','[C] crouch',p.pushCD>0?'[F] shove '+Math.ceil(p.pushCD)+'s':'[F] shove','[Space+A/D] lean','[Hold 1] look back',late?'[E] vent ('+CONFIG.lateVentTime+'s limit)':'[E] vent'].join('  ·  ');
 }
 function updateLookUI(){
   const inRound=!!(G&&!G.over&&!G.menuOpen);
@@ -967,7 +994,7 @@ canvas.addEventListener('mousedown',e=>{
 addEventListener('mouseup',()=>{ dragging=false; });
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('keydown',e=>{ if(G&&G.menuOpen&&!G.over){ if(e.code==='Escape'&&noLock) resumeGame(); return; }   // menu open: no game input
-  keys[e.code]=true; if(G&&!G.paused&&!G.player.alive&&!G.player.isMonster&&(e.code==='ArrowRight'||e.code==='ArrowLeft')){ e.preventDefault(); cycleSpectate(e.code==='ArrowRight'?1:-1); } if(e.code==='Space'&&G&&!G.paused) e.preventDefault(); if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&!e.repeat&&G&&!G.over&&!G.paused&&G.player.isMonster) pushAction({a:'ability'}); if(e.code==='KeyE'&&!e.repeat) tryInteract(); if(e.code==='KeyF'&&!e.repeat&&G&&!G.over&&!G.paused&&!G.player.isMonster&&G.player.alive) pushAction({a:'push'}); if(G&&!G.paused&&G.player.isMonster&&!e.repeat){ if(G.monster.frozen){ if(e.code==='Digit1') chooseAbility(G.monster,'dash'); if(e.code==='Digit2') chooseAbility(G.monster,'mimic'); } else { if(e.code==='Digit1') G.attackReq='bite'; if(e.code==='Digit2') G.attackReq='swipe'; } } if(e.code==='Space'&&G&&!G.player.alive) cycleSpectate(); if(e.code==='Escape'&&G&&noLock&&!G.over){ if(G.menuOpen) resumeGame(); else pauseGame(); } });
+  keys[e.code]=true; if(G&&!G.paused&&!G.player.alive&&!G.player.isMonster&&(e.code==='ArrowRight'||e.code==='ArrowLeft')){ e.preventDefault(); cycleSpectate(e.code==='ArrowRight'?1:-1); } if(e.code==='Space'&&G&&!G.paused) e.preventDefault(); if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&!e.repeat&&G&&!G.over&&!G.paused&&G.player.isMonster) pushAction({a:'ability'}); if(e.code==='KeyE'&&!e.repeat) tryInteract(); if(e.code==='KeyQ'&&!e.repeat&&G&&!G.paused&&!G.over&&G.lastLight&&!G.player.isMonster&&G.player.alive&&!G.player.inVent){ const p=G.player; p.flashWant=!p.flashWant; if(p.flashWant&&!(p.battery>0)) p.flashWant=false; SFX.click(null,null,0.1); } if(e.code==='KeyF'&&!e.repeat&&G&&!G.over&&!G.paused&&!G.player.isMonster&&G.player.alive) pushAction({a:'push'}); if(G&&!G.paused&&G.player.isMonster&&!e.repeat){ if(G.monster.frozen){ if(e.code==='Digit1') chooseAbility(G.monster,'dash'); if(e.code==='Digit2') chooseAbility(G.monster,'mimic'); } else { if(e.code==='Digit1') G.attackReq='bite'; if(e.code==='Digit2') G.attackReq='swipe'; } } if(e.code==='Space'&&G&&!G.player.alive) cycleSpectate(); if(e.code==='Escape'&&G&&noLock&&!G.over){ if(G.menuOpen) resumeGame(); else pauseGame(); } });
 addEventListener('keyup',e=>{ keys[e.code]=false; });
 addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; });
 document.querySelectorAll('.opt[data-g]').forEach(b=>b.addEventListener('click',()=>{ document.querySelectorAll(`.opt[data-g="${b.dataset.g}"]`).forEach(o=>o.classList.remove('on')); b.classList.add('on'); SET[b.dataset.g]=(b.dataset.g==='time'||b.dataset.g==='size')?+b.dataset.v:b.dataset.v; }));
@@ -1032,8 +1059,8 @@ function netUpdate(dt){
 function applySnapshot(S){
   const p=G.player; G.timeLeft=S.tl; G.elapsed=S.el; G.snapEl=S.el; G.snapAt=performance.now();
   for(const r of S.s){ const a=agentById(G,r[0]); if(!a) continue;
-    const [,x,z,yaw,pitch,mode,moving,cr,leanOff,alive,vent,st,ex,san,exT,lean,lv,down,pcd,camp,cping,pw]=r;
-    a.pinWall=!!pw; a.campT=camp||0; a.campPingT=cping||0; a.camped=a.campPingT>0; a.stamina=st; a.exhausted=!!ex; a.sanity=san; a.exhaustT=exT; a.lateVent=lv; a.downT=down; a.pushCD=pcd;
+    const [,x,z,yaw,pitch,mode,moving,cr,leanOff,alive,vent,st,ex,san,exT,lean,lv,down,pcd,camp,cping,pw,fl,bat]=r;
+    a.pinWall=!!pw; a.flashOn=!!fl; if(bat>=0) a.battery=bat; a.campT=camp||0; a.campPingT=cping||0; a.camped=a.campPingT>0; a.stamina=st; a.exhausted=!!ex; a.sanity=san; a.exhaustT=exT; a.lateVent=lv; a.downT=down; a.pushCD=pcd;
     const v=vent>=0?G.vents[vent]:null; if(a.inVent!==v){ if(a.inVent&&a.inVent.occupant===a) a.inVent.occupant=null; a.inVent=v; if(v) v.occupant=a; }
     if(a===p) continue;   // your own movement is predicted locally
     a.net={x,z,yaw}; if(!a.alive||a.inVent){ a.pos.x=x; a.pos.z=z; } a.pitch=pitch; a.mode=mode; a.moving=!!moving; a.crouching=!!cr; a.leanOff=leanOff; a.lean=lean||0; }
@@ -1374,6 +1401,10 @@ function handleEvent(e){
       else if(p.isMonster) { showMsg('THE WATCHER CAUGHT SOMEONE',2.5); SFX.watcherShriek(null,null,0.18); }
       else if(Math.hypot(e.x-camera.position.x,e.z-camera.position.z)<32) SFX.watcherShriek(e.x,e.z,0.7);
       break; }
+    case 'flash': if(a&&G.net) a.flashOn=!!e.on;
+      if(me(a)){ if(e.dead){ p.flashWant=false; showMsg('YOUR FLASHLIGHT DIED',1.6); } }
+      else if(a&&Math.hypot(a.pos.x-camera.position.x,a.pos.z-camera.position.z)<14) SFX.click(a.pos.x,a.pos.z,0.12);   // the Entity can hear it
+      break;
     case 'wGone': if(G.watcher&&G.net) G.watcher.state='gone'; break;
     case 'ventKick': if(me(a)){ showMsg('THE VENT SPITS YOU OUT',2); G.flash=Math.max(G.flash,0.25); } break;
     case 'smilers': if(me(a)&&!G.jump){ G.jump={t:0,s:a}; SFX.scream(); } break;
@@ -1502,7 +1533,7 @@ function updateAtmosphere(dt,cam){
   G.scene.fog.color.copy(FOG).lerp(FOG_RED,r).multiplyScalar(1-0.85*dk); G.scene.background.copy(G.scene.fog.color);
   if(G.fogBase===undefined) G.fogBase={near:G.scene.fog.near,far:G.scene.fog.far};
   const farB=G.fogBase.far*(ent?1+(CONFIG.entityRedVision-1)*r:1);
-  G.scene.fog.near=G.fogBase.near*(1-G.darkK)+0.5*G.darkK; G.scene.fog.far=farB*(1-G.darkK)+((ent?CONFIG.entityDarkVision:CONFIG.darkVision)+2)*G.darkK;   // inside a blackout you only see a few meters
+  G.scene.fog.near=G.fogBase.near*(1-G.darkK)+0.5*G.darkK; const myFl=!ent&&G.player.alive&&G.player.flashOn&&!G.player.inVent; G.scene.fog.far=farB*(1-G.darkK)+((ent?CONFIG.entityDarkVision+CONFIG.lastDarkBonus*lastLightFrac():CONFIG.darkVision)+2+(myFl?8:0))*G.darkK;   // inside a blackout you only see a few meters
 }
 
 /* =====================================================================
@@ -1513,7 +1544,7 @@ function updateLights(dt,cx,cz){
   const lights=G.map.lights, m=G.monster, R=CONFIG.entityFlickerRadius, awake=!m.frozen;
   let zapNear=0;
   lights.forEach((L,k)=>{
-    if(L.state==='dead'){ L.level=0; return; }
+    if(L.state==='dead'){ L.level=0; if(!L.darkSet){ L.darkSet=true; tmpCol.copy(_tint).multiplyScalar(0.02); G.panels.setColorAt(k,tmpCol); } return; }   // (LAST LIGHT kills lights mid-round)
     if(G.allDarkT>0){ L.level=0; tmpCol.copy(_tint).multiplyScalar(0.02); G.panels.setColorAt(k,tmpCol); return; }   // power surge: everything out
     const dm=Math.hypot(L.x-m.pos.x,L.z-m.pos.z), bo=blackoutAt(L.x,L.z);
     if(bo){ L.level=bo.t<1.4?(Math.random()<0.3+bo.t*0.45?0.03:0.5+Math.random()*0.5):bo.t<bo.dur?0:(Math.random()<0.55?1:0.08); }   // warning flicker, out, flicker back
@@ -1612,9 +1643,13 @@ function frame(now){
 function update(dt){
   const p=G.player, m=G.monster;
   updatePlayer(dt);   // your own movement, predicted right away
-  p.input={x:p.pos.x,z:p.pos.z,yaw:p.yaw,pitch:p.pitch,mode:p.mode,moving:p.moving,crouch:p.crouching,lean:p.lean||0,leanOff:p.leanOff||0,lb:(!p.isMonster&&p.alive&&!p.inVent&&!G.ejump&&!G.wjump&&keys.Digit1)?1:0};
+  p.input={x:p.pos.x,z:p.pos.z,yaw:p.yaw,pitch:p.pitch,mode:p.mode,moving:p.moving,crouch:p.crouching,lean:p.lean||0,leanOff:p.leanOff||0,lb:(!p.isMonster&&p.alive&&!p.inVent&&!G.ejump&&!G.wjump&&keys.Digit1)?1:0,fl:p.flashWant?1:0};
   if(G.attackReq){ pushAction({a:'attack',type:G.attackReq,el:viewTime()}); G.attackReq=null; }
   if(G.net) netUpdate(dt); else step(G,dt);   // offline: run the round here. online: the server runs it
+  if(G&&G.lastLight){ if(G.net) updateLastLight(G); const LL=G.lastLight; G.llSeen=G.llSeen||0;   // LAST LIGHT: lights popping out
+    while(G.llSeen<LL.next){ const L=G.map.lights[LL.order[G.llSeen++].i], cp=camera.position;
+      if(Math.hypot(L.x-cp.x,L.z-cp.z)<20) SFX.powerDown(L.x,L.z,false); }
+    if(LL.next>=LL.order.length&&!G.lastOut&&LL.order.length){ G.lastOut=true; SFX.powerDown(null,null,true); showMsg('THE LAST LIGHT IS OUT',3); } }
   drainEvents(); if(!G) return;
   updateSanity(dt); if(CONFIG.phantoms) updatePhantoms(dt);
   // "you've been spotted" sting (a disguised Entity gives no warning)
@@ -1702,7 +1737,7 @@ function draw(dt){
   const eStep=Math.floor(m.walkPhase/Math.PI); if(m.lastStep!==undefined&&eStep!==m.lastStep&&m.vel>0.8&&!m.disguised){ if(m===p) SFX.step(null,null,m.crouching?0.04:0.12,false,true); else if(Math.hypot(m.pos.x-cam0.x,m.pos.z-cam0.z)<30) SFX.step(m.pos.x,m.pos.z,m.crouching?0.18:0.6,!los(cam0.x,cam0.z,m.pos.x,m.pos.z),false); } m.lastStep=eStep;
   if(G.vm){ G.vm.visible=host===p&&!m.disguised; animateEntityViewArms(G.vm,m,dt,t); }
   if(G.ejump) runEntityJump(dt,t);
-  drawWatcher(dt,host);
+  drawWatcher(dt,host); drawFlashlights(host);
   if(G.wjump) runWatcherJump(dt,t);
   for(const c of G.corpses) updateCorpse(c,dt,G.elapsed);
   updateAtmosphere(dt,camera.position); updateLights(dt,host.pos.x,host.pos.z); updateMotes(G.motes,camera.position,dt,t);
@@ -1839,6 +1874,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   draw:{get:()=>draw,configurable:true},
   drawBreaker:{get:()=>drawBreaker,configurable:true},
   drawCampMarks:{get:()=>drawCampMarks,configurable:true},
+  drawFlashlights:{get:()=>drawFlashlights,configurable:true},
   drawVentFX:{get:()=>drawVentFX,configurable:true},
   drawWatcher:{get:()=>drawWatcher,configurable:true},
   edgeTurn:{get:()=>edgeTurn,configurable:true},
@@ -1858,6 +1894,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   joinRoom:{get:()=>joinRoom,configurable:true},
   keys:{get:()=>keys,configurable:true},
   last:{get:()=>last, set:v=>{last=v;},configurable:true},
+  lastLightFrac:{get:()=>lastLightFrac,configurable:true},
   lateRound:{get:()=>lateRound,configurable:true},
   lathe:{get:()=>lathe,configurable:true},
   leaveGame:{get:()=>leaveGame,configurable:true},
@@ -1874,6 +1911,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   makeDuct:{get:()=>makeDuct,configurable:true},
   makeEntityMesh:{get:()=>makeEntityMesh,configurable:true},
   makeEntityViewArms:{get:()=>makeEntityViewArms,configurable:true},
+  makeFlashlights:{get:()=>makeFlashlights,configurable:true},
   makeRng:{get:()=>makeRng,configurable:true},
   makeSkinTex:{get:()=>makeSkinTex,configurable:true},
   makeSuitTex:{get:()=>makeSuitTex,configurable:true},
@@ -1949,6 +1987,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   update:{get:()=>update,configurable:true},
   updateAtmosphere:{get:()=>updateAtmosphere,configurable:true},
   updateCorpse:{get:()=>updateCorpse,configurable:true},
+  updateLastLight:{get:()=>updateLastLight,configurable:true},
   updateLights:{get:()=>updateLights,configurable:true},
   updateLookUI:{get:()=>updateLookUI,configurable:true},
   updateMotes:{get:()=>updateMotes,configurable:true},

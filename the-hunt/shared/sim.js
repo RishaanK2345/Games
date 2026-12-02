@@ -111,6 +111,13 @@ export function createRound(o) {
     timeLeft: CONFIG.roundTime, elapsed: 0, over: false, winner: null, events: [] };
   W.nextBlackout = CONFIG.freezeTime + 12 + W.boRng() * 15;
   G = W;
+  if (CONFIG.lastLight) {   // LAST LIGHT: every working light gets a time to die; the last goes at CONFIG.lastLightAt
+    const r = makeRng(o.seed + '#lastlight'), t0 = CONFIG.freezeTime + 8, t1 = CONFIG.roundTime - CONFIG.lastLightAt, live = [];
+    map.lights.forEach((L, i) => { if (L.state !== 'dead') live.push(i); });
+    const order = live.map(i => ({ i, at: t0 + r() * (t1 - t0) })).sort((a, b) => a.at - b.at); if (order.length) order[order.length - 1].at = t1;
+    W.lastLight = { order, next: 0, total: order.length, dead: 0 }; W.lastDark = new Uint8Array(N * N); computeDark(W);
+    for (const s of survivors) { s.battery = CONFIG.flashBattery; s.flashOn = false; }
+  }
   if (CONFIG.watcher) { W.watcher = { pos: { x: 0, z: 0 }, yaw: 0, state: 'idle', t: 0, path: [], radius: 0.3, victim: -1, rng: makeRng(o.seed + '#watcher'), cells, repathT: 0 }; placeWatcher(W.watcher); }
   return W;
 }
@@ -136,7 +143,7 @@ export function step(W, dt) {
   for (const s of W.survivors) if (s.alive && !s.human) updateBotSurvivor(s, dt);
   if (!m.human && !m.absent) updateMonsterBot(m, dt);
   if (!m.absent && !m.frozen) { m.seenT -= dt; if (m.seenT <= 0) { m.seenT = 0.1; m.seen = W.survivors.filter(s => s.alive && !s.inVent && canSee(m, s)).map(s => s.id); } }
-  updateSanity(dt); updateVentRips(dt); updateBlackouts(dt); updateBreaker(dt); if (W.watcher && !m.frozen) updateWatcher(W.watcher, dt);
+  updateSanity(dt); updateVentRips(dt); updateBlackouts(dt); updateBreaker(dt); if (W.lastLight) { updateLastLight(W); updateFlashlights(dt); } if (W.watcher && !m.frozen) updateWatcher(W.watcher, dt);
   if (W.lagComp) recordHistory(W);
   // win check
   const alive = W.survivors.filter(s => s.alive).length;
@@ -293,6 +300,7 @@ export function updateStamina(s, dt) {
 function applyHuman(a, inp, dt) {
   if (!a.alive) return;
   a.lookBack = !!inp.lb;
+  if (a.battery != null) { const on = !!inp.fl && a.battery > 0 && !a.inVent; if (on !== !!a.flashOn) { a.flashOn = on; emit({ t: 'flash', id: a.id, on: on ? 1 : 0 }); } }
   a.yaw = +inp.yaw || 0; a.pitch = clamp(+inp.pitch || 0, -1.35, 1.35); a.lean = clamp(+inp.lean || 0, -1, 1); a.leanOff = clamp(+inp.leanOff || 0, -(a.isMonster ? CONFIG.leanEntity : CONFIG.leanSurvivor), a.isMonster ? CONFIG.leanEntity : CONFIG.leanSurvivor);
   const stuck = a.inVent || a.jumpT != null || a.downT > 0 || (a.isMonster && (a.frozen || a.ripT > 0));
   if (stuck) { a.moving = false; a.mode = 'idle'; a.crouching = false; a.budget = 0; if (!a.isMonster) updateStamina(a, dt); return; }
@@ -382,6 +390,30 @@ function updateWatcher(w, dt) {
   w.moving = followPath(w, CONFIG.watcherSpeed, dt);
   if (td < CONFIG.watcherCatch + 0.4 && dist2(w.pos, tgt.pos) < CONFIG.watcherCatch && !(tgt.downT > 0) && tgt.jumpT == null) pinSurvivor(w, tgt);
 }
+/* ---------- LAST LIGHT ---------- */
+function computeDark(W) {
+  const N = W.map.N, S = W.map.S, lit = new Uint8Array(N * N);
+  for (const L of W.map.lights) if (L.state !== 'dead') lit[Math.min(N - 1, Math.floor(L.x / S)) + Math.min(N - 1, Math.floor(L.z / S)) * N] = 1;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const c = x + y * N;
+    W.lastDark[c] = (lit[c] || (x > 0 && lit[c - 1]) || (x < N - 1 && lit[c + 1]) || (y > 0 && lit[c - N]) || (y < N - 1 && lit[c + N])) ? 0 : 1; }
+}
+/** kills the lights that are due (runs on the server, offline, and on online clients from the synced clock); returns the ones that just died */
+export function updateLastLight(W) {
+  const LL = W && W.lastLight; if (!LL) return null; let died = null;
+  while (LL.next < LL.order.length && LL.order[LL.next].at <= W.elapsed) { const o = LL.order[LL.next++], L = W.map.lights[o.i];
+    if (L.state !== 'dead') { L.state = 'dead'; L.level = 0; LL.dead++; (died || (died = [])).push(o.i); } }
+  if (died) computeDark(W); return died;
+}
+export const lastLightFrac = () => G && G.lastLight && G.lastLight.total ? G.lastLight.dead / G.lastLight.total : 0;
+function updateFlashlights(dt) {
+  for (const s of G.survivors) { if (s.battery == null) continue;
+    if (!s.alive || s.inVent) s.flashOn = false;
+    if (!s.human && s.alive && !s.inVent) {   // bots: light on when it's dark around them and they're on the move
+      const want = isDark(s.pos) && s.battery > 4 && (s.moving || s.state === 'flee');
+      if (want !== s.flashOn && (s.flashT = (s.flashT || 0) - dt) <= 0) { s.flashOn = want; s.flashT = 1.5; emit({ t: 'flash', id: s.id, on: want ? 1 : 0 }); } }
+    if (s.flashOn) { s.battery = Math.max(0, s.battery - dt); if (s.battery <= 0) { s.flashOn = false; emit({ t: 'flash', id: s.id, on: 0, dead: 1 }); } }
+    else s.battery = Math.min(CONFIG.flashBattery, s.battery + CONFIG.flashRecharge * dt); }
+}
 /** camping: a survivor who stays within CONFIG.campRadius for CONFIG.campTime (vent time included) gets pinged
     to the Entity for CONFIG.campPingTime, then the count starts over if they're still there */
 function updateCamp(s, dt) {
@@ -438,7 +470,8 @@ function pathToPoint(a, pt) {
   const path = pathFrom(MAP, res, sx, sy, tx + ty * MAP.N); path.push({ x: pt.x, z: pt.z }); return path;
 }
 export function blackoutAt(x, z) { for (const b of G.blackouts) if (Math.hypot(x - b.x, z - b.z) < b.r) return b; return null; }
-export function isDark(p) { if (G && G.allDarkT > 0) return true;   // BLACKOUT SHIFT power surge: every light is out
+export function isDark(p) { if (G && G.allDarkT > 0) return true;
+  if (G && G.lastDark) { const [cx, cy] = cellOf(p); if (G.lastDark[cx + cy * MAP.N]) return true; }   // LAST LIGHT: no working light in or next to this cell   // BLACKOUT SHIFT power surge: every light is out
   const b = blackoutAt(p.x, p.z); return !!(b && b.t >= 1.4 && b.t < b.dur); }   // fully out (after the warning flicker)
 
 /* =====================================================================
@@ -482,7 +515,7 @@ function updateBotSurvivor(s, dt) {
     if (s.sanity >= L.warn - (2 + (s.id % 3) * 0.7) * L.k || (s.hideT > 5 && s.calmT > 4)) { exitVent(s); s.botVentCD = 15; s.hideT = 0; s.state = near ? 'flee' : 'wander'; s.think = 0; }
     return;
   }
-  const sightR = (isDark(s.pos) || isDark(m.pos)) ? CONFIG.darkVision : 16;
+  const sightR = (isDark(s.pos) || isDark(m.pos)) ? (s.flashOn ? 12 : CONFIG.darkVision) : 16;
   const threat = !m.frozen && !m.disguised && (dm < 5 || (dm < sightR && los(s.pos.x, s.pos.z, m.pos.x, m.pos.z)));
   if (threat && s.state !== 'toVent') {
     // first reaction: is there a vent we can reach before it reaches us?
@@ -530,7 +563,8 @@ export function canSee(m, s) {
   const cosFov = Math.cos(CONFIG.visionFov * Math.PI / 360);
   const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw); let range = CONFIG.visionRange * (s.mode === 'crouch' || s.mode === 'idle' ? 0.55 : 1);
   if (lateRound()) range *= CONFIG.entityRedVision;                                  // red lights: sees a little farther
-  if (isDark(m.pos) || isDark(s.pos)) range = Math.min(range, CONFIG.entityDarkVision);   // blackout: short sight (but better than survivors')
+  if (isDark(m.pos) || isDark(s.pos)) range = Math.min(range, CONFIG.entityDarkVision + CONFIG.lastDarkBonus * lastLightFrac());   // blackout: short sight (but better than survivors')
+  if (s.flashOn && !s.inVent) range = Math.max(range, CONFIG.flashSight);   // a flashlight in the dark is a beacon
   for (const q of pts) { const dd = Math.hypot(q.x - m.pos.x, q.z - m.pos.z);
     if (dd > range) continue;
     if (((q.x - m.pos.x) * fx + (q.z - m.pos.z) * fz) / dd >= cosFov && los(m.pos.x, m.pos.z, q.x, q.z)) return true; }
@@ -765,7 +799,7 @@ export function snapshot(W) {
   return {
     tl: r2(W.timeLeft), el: r2(W.elapsed),
     s: W.survivors.map(s => [s.id, r2(s.pos.x), r2(s.pos.z), r2(s.yaw), r2(s.pitch), s.mode, s.moving ? 1 : 0, s.crouching ? 1 : 0, r2(s.leanOff || 0), s.alive ? 1 : 0,
-      s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0), r2(s.campT || 0), r2(s.campPingT || 0), s.pinWall ? 1 : 0]),
+      s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0), r2(s.campT || 0), r2(s.campPingT || 0), s.pinWall ? 1 : 0, s.flashOn ? 1 : 0, r2(s.battery == null ? -1 : s.battery)]),
     m: { x: r2(m.pos.x), z: r2(m.pos.z), yaw: r2(m.yaw), pitch: r2(m.pitch), lean: r2(m.lean || 0), leanOff: r2(m.leanOff || 0), mode: m.mode, moving: m.moving ? 1 : 0, crouching: m.crouching ? 1 : 0, state: m.state,
       disguised: m.disguised ? 1 : 0, look: m.look, revealT: r2(m.revealT), burstT: r2(m.burstT), burstCD: r2(m.burstCD), mimicCD: r2(m.mimicCD), biteCD: r2(m.biteCD),
       swipeCD: r2(m.swipeCD), pounceT: r2(m.pounceT || 0), ripCD: r2(m.ripCD), ripT: r2(m.ripT), cooldown: r2(m.cooldown), atkLock: r2(m.atkLock), frozen: m.frozen ? 1 : 0, ability: m.ability, seen: m.seen },
