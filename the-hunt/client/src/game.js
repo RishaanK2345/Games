@@ -978,7 +978,7 @@ function survivorControls(p){
   if(p.camped) return 'THE ENTITY SAW WHERE YOU ARE';
   if((p.campT||0)>CONFIG.campWarn) return 'Staying still: revealed in '+Math.ceil(CONFIG.campTime-p.campT)+'s unless you move '+CONFIG.campRadius+'m';
   if(p.inVent) return '[E] climb out  ·  [Hold 1] look back';
-  return [...(G.lastLight?['[Q] flashlight '+Math.round(100*(p.battery||0)/CONFIG.flashBattery)+'%'+(p.flashOn?' ON':'')]:[]),p.exhausted?'[Shift] sprint '+Math.ceil(p.exhaustT||0)+'s':'[Shift] sprint','[C] crouch',p.pushCD>0?'[F] shove '+Math.ceil(p.pushCD)+'s':'[F] shove','[Space+A/D] lean','[Hold 1] look back',late?'[E] vent ('+CONFIG.lateVentTime+'s limit)':'[E] vent'].join('  ·  ');
+  return [...(G.lastLight?['[Q] flashlight']:[]),p.exhausted?'[Shift] sprint '+Math.ceil(p.exhaustT||0)+'s':'[Shift] sprint','[C] crouch',p.pushCD>0?'[F] shove '+Math.ceil(p.pushCD)+'s':'[F] shove','[Space+A/D] lean','[Hold 1] look back',late?'[E] vent ('+CONFIG.lateVentTime+'s limit)':'[E] vent'].join('  ·  ');
 }
 function updateLookUI(){
   const inRound=!!(G&&!G.over&&!G.menuOpen);
@@ -1524,7 +1524,7 @@ function updateAtmosphere(dt,cam){
   G.redK+=(red-G.redK)*(1-Math.exp(-1.2*dt));
   if(red&&!G.redAnnounced&&!G.over){ G.redAnnounced=true; SFX.powerDown(null,null,true); }   // lights go red (no text, just the sound)
   const inD=isDark(cam)?1:0; G.darkK+=(inD-G.darkK)*(1-Math.exp(-3*dt));
-  const ent=G.player.isMonster&&G.player.alive, dk=G.darkK*(ent?0.6:1);   // the Entity's eyes cope better with the dark
+  const ent=G.player.isMonster&&G.player.alive, LL=!!G.lastLight, dk=G.darkK*(ent?(LL?0.9:0.6):(LL?0.5:1));   // the Entity's eyes cope better with the dark; in LAST LIGHT it's darker for the Entity, lighter for survivors
   const r=G.redK; _tint.copy(TINT_WARM).lerp(TINT_RED,r);
   G.pool.forEach(pl=>pl.color.copy(LIGHT_WARM).lerp(LIGHT_RED,r));
   G.hemi.color.copy(HEMI_SKY).lerp(HEMI_RSKY,r); G.hemi.groundColor.copy(HEMI_GND).lerp(HEMI_RGND,r);
@@ -1533,7 +1533,7 @@ function updateAtmosphere(dt,cam){
   G.scene.fog.color.copy(FOG).lerp(FOG_RED,r).multiplyScalar(1-0.85*dk); G.scene.background.copy(G.scene.fog.color);
   if(G.fogBase===undefined) G.fogBase={near:G.scene.fog.near,far:G.scene.fog.far};
   const farB=G.fogBase.far*(ent?1+(CONFIG.entityRedVision-1)*r:1);
-  G.scene.fog.near=G.fogBase.near*(1-G.darkK)+0.5*G.darkK; const myFl=!ent&&G.player.alive&&G.player.flashOn&&!G.player.inVent; G.scene.fog.far=farB*(1-G.darkK)+((ent?CONFIG.entityDarkVision+CONFIG.lastDarkBonus*lastLightFrac():CONFIG.darkVision)+2+(myFl?8:0))*G.darkK;   // inside a blackout you only see a few meters
+  G.scene.fog.near=G.fogBase.near*(1-G.darkK)+0.5*G.darkK; const myFl=!ent&&G.player.alive&&G.player.flashOn&&!G.player.inVent; G.scene.fog.far=farB*(1-G.darkK)+((ent?CONFIG.entityDarkVision+CONFIG.lastDarkBonus*lastLightFrac()-(LL?2:0):CONFIG.darkVision+(LL?3:0))+2+(myFl?8:0))*G.darkK;   // inside a blackout you only see a few meters
 }
 
 /* =====================================================================
