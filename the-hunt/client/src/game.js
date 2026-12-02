@@ -931,7 +931,7 @@ function beginRound(opts,myPid,net){
   for(const v of W.vents) addInteractable({pos:v.face,range:1.5,
     label:a=>(v.broken||!ventSideOK(a,v))?null:a.isMonster?(G.monster.disguised?null:G.monster.ripCD>0?'Rip open vent ('+Math.ceil(G.monster.ripCD)+'s)':'Rip open vent'):(v.occupant||a.ventCD>0||!canHide(a))?null:'Enter vent'});
   canvas.style.filter='';
-  { const md=document.querySelector('#abilityPick .card[data-ab="mimic"] .d'); if(md){ if(!md.dataset.base) md.dataset.base=md.innerHTML; md.innerHTML=md.dataset.base+(W.lastLight?'<br><b>LAST LIGHT:</b> no swipe. [2] is a flashlight, like theirs.':''); } }
+  { const md=document.querySelector('#abilityPick .card[data-ab="mimic"] .d'); if(md){ if(!md.dataset.base) md.dataset.base=md.innerHTML; md.innerHTML=md.dataset.base+(W.lastLight?'<br><b>LIGHTS OUT:</b> no swipe. [2] is a flashlight, like theirs.':''); } }
   $('apAnom').innerHTML=W.anomaly.name?`This round: <b>${W.anomaly.name}</b> · ${W.anomaly.desc}`:'This round: no anomaly';
   $('abilityPick').classList.toggle('hidden',!player.isMonster); if(player.isMonster) setTimeout(renderAbilityPick,0);
   $('role').textContent=player.isMonster?'You are the Entity':'You are a Survivor';

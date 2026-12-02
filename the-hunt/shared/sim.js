@@ -112,10 +112,9 @@ export function createRound(o) {
   W.nextBlackout = CONFIG.freezeTime + 12 + W.boRng() * 15;
   G = W;
   if (CONFIG.lastLight) {   // LAST LIGHT: every working light gets a time to die; the last goes at CONFIG.lastLightAt
-    const r = makeRng(o.seed + '#lastlight'), t0 = CONFIG.freezeTime + 8, t1 = CONFIG.roundTime - CONFIG.lastLightAt, live = [];
-    map.lights.forEach((L, i) => { if (L.state !== 'dead') live.push(i); });
-    const order = live.map(i => ({ i, at: t0 + r() * (t1 - t0) })).sort((a, b) => a.at - b.at); if (order.length) order[order.length - 1].at = t1;
-    W.lastLight = { order, next: 0, total: order.length, dead: 0 }; W.lastDark = new Uint8Array(N * N); computeDark(W);
+    // LIGHTS OUT: every light is dead from the start (the schedule machinery stays so a timed version is one line away)
+    let total = 0; for (const L of map.lights) { if (L.state !== 'dead') total++; L.state = 'dead'; L.level = 0; }
+    W.lastLight = { order: [], next: 0, total: Math.max(1, total), dead: Math.max(1, total) }; W.lastDark = new Uint8Array(N * N); computeDark(W);
     for (const s of [...survivors, monster]) { s.battery = CONFIG.flashBattery; s.flashOn = false; }   // the Mimic gets one too (in place of swipe)
   }
   if (CONFIG.watcher) { W.watcher = { pos: { x: 0, z: 0 }, yaw: 0, state: 'idle', t: 0, path: [], radius: 0.3, victim: -1, rng: makeRng(o.seed + '#watcher'), cells, repathT: 0 }; placeWatcher(W.watcher); }
