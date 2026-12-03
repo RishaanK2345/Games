@@ -1852,6 +1852,8 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   _cq:{get:()=>_cq,configurable:true},
   _cs:{get:()=>_cs,configurable:true},
   _hw:{get:()=>_hw,configurable:true},
+  _mb:{get:()=>_mb,configurable:true},
+  _mf:{get:()=>_mf,configurable:true},
   _tint:{get:()=>_tint,configurable:true},
   _wd:{get:()=>_wd,configurable:true},
   _wh:{get:()=>_wh,configurable:true},
