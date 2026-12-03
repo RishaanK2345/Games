@@ -45,6 +45,7 @@ export const CONFIG = {
   leanSurvivor: 0.45,      // how far you can lean out (m), limited by walls
   leanEntity: 0.6,
   entityCrouchSpeed: 0.55, // Entity speed multiplier while crouched
+  entityCrouchRing: 0.45,  //   ...and its warning ring (red vignette/heartbeat) and light-flicker radius shrink to this
   ventDensity: 0.025,      // vents per cell (16x16 map = ~6 vents)
   ripCooldown: 17,         // Entity: rip a vent open (E)
   ripRoot: 1.0,            // Entity is stuck in place while ripping

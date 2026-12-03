@@ -1559,7 +1559,9 @@ function updateAtmosphere(dt,cam){
    ===================================================================== */
 const tmpCol=new THREE.Color();
 function updateLights(dt,cx,cz){
-  const lights=G.map.lights, m=G.monster, R=CONFIG.entityFlickerRadius, awake=!m.frozen;
+  const lights=G.map.lights, m=G.monster, awake=!m.frozen;
+  G.crK=(G.crK==null?1:G.crK)+(((m.crouching&&!m.disguised)?CONFIG.entityCrouchRing:1)-(G.crK==null?1:G.crK))*Math.min(1,dt*3);   // crouching Entity: smaller warning ring and flicker
+  const R=CONFIG.entityFlickerRadius*G.crK;
   let zapNear=0;
   lights.forEach((L,k)=>{
     if(L.state==='dead'){ L.level=0; if(!L.darkSet){ L.darkSet=true; tmpCol.copy(_tint).multiplyScalar(0.02); G.panels.setColorAt(k,tmpCol); } return; }   // (LAST LIGHT kills lights mid-round)
@@ -1775,7 +1777,7 @@ function draw(dt){
   // heartbeat + vignette (survivor view)
   let fear=0;
   // no giveaway while it's mimicking or mid-unveil
-  if(!host.isMonster&&host.alive&&!m.frozen&&!G.over&&!m.disguised&&!(m.revealT>0)){ const d=dist2(host.pos,m.pos); fear=clamp(1-d/CONFIG.terrorRadius,0,1);
+  if(!host.isMonster&&host.alive&&!m.frozen&&!G.over&&!m.disguised&&!(m.revealT>0)){ const d=dist2(host.pos,m.pos); fear=clamp(1-d/(CONFIG.terrorRadius*(G.crK==null?1:G.crK)),0,1);
     if(fear>0){ G.beatT-=dt; if(G.beatT<=0){ G.beatT=0.36+(1-fear)*0.85; const v=0.15+0.5*fear; SFX.thump(v); SFX.thump(v*0.7,0.17); } } }
   if(G.ejump||(G.wjump&&G.wjump.t<0.8)) fear=1;
   $('vignette').style.opacity=(fear*0.75).toFixed(2); G.fear=fear;
