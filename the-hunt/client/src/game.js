@@ -1607,32 +1607,35 @@ function openViewer(){
   const fl=new THREE.Mesh(new THREE.CircleGeometry(9,48),new THREE.MeshStandardMaterial({map:cm,normalMap:cn,roughness:1})); fl.rotation.x=-Math.PI/2; scene.add(fl);
   const ent={mesh:makeEntityMesh(),pos:{x:0,z:0},yaw:0,state:'patrol',frozen:false,moving:false,walkPhase:0};
   const sur={mesh:makeSurvivorMesh(0),id:0,mode:'idle',moving:false,stepPhase:0};
-  scene.add(ent.mesh); scene.add(sur.mesh); sur.mesh.visible=false;
-  VIEW={scene,ent,sur,key,model:'entity',pose:'idle',ang:0.6,elev:0.12,dist:5.2,t:0,auto:true};
+  const wat=makeWatcherMesh(); wat.rotation.y=Math.PI;   // faces the camera's start angle like the others
+  scene.add(ent.mesh); scene.add(sur.mesh); scene.add(wat); sur.mesh.visible=false; wat.visible=false;
+  VIEW={scene,ent,sur,wat,key,model:'entity',pose:'idle',ang:0.6,elev:0.12,dist:5.2,t:0,auto:true};
   setViewerModel('entity');
   $('menu').classList.add('hidden'); $('viewerUI').classList.remove('hidden');
   SFX.init();
 }
 function setViewerModel(mdl){
-  VIEW.model=mdl; VIEW.ent.mesh.visible=mdl==='entity'; VIEW.sur.mesh.visible=mdl==='suit'; VIEW.dist=mdl==='entity'?5.2:3.0;
+  VIEW.model=mdl; VIEW.ent.mesh.visible=mdl==='entity'; VIEW.sur.mesh.visible=mdl==='suit'; VIEW.wat.visible=mdl==='watcher'; VIEW.dist=mdl==='entity'?5.2:mdl==='watcher'?3.9:3.0;
   document.querySelectorAll('[data-model]').forEach(o=>o.classList.toggle('on',o.dataset.model===mdl));
   document.querySelector('[data-pose="crouch"]').classList.toggle('hidden',mdl!=='suit');
-  document.querySelector('[data-pose="chase"]').textContent=mdl==='suit'?'Sprinting':'Chasing';
-  document.querySelector('[data-pose="walk"]').textContent=mdl==='suit'?'Walking':'Stalking';
+  document.querySelector('[data-pose="chase"]').textContent=mdl==='suit'?'Sprinting':mdl==='watcher'?'Pinning':'Chasing';
+  document.querySelector('[data-pose="walk"]').textContent=mdl==='suit'?'Walking':mdl==='watcher'?'When you look back':'Stalking';
   setViewerPose(VIEW.pose==='crouch'&&mdl!=='suit'?'idle':VIEW.pose);
 }
 function setViewerPose(p){
   VIEW.pose=p; document.querySelectorAll('[data-pose]').forEach(o=>o.classList.toggle('on',o.dataset.pose===p));
   const e=VIEW.ent, s=VIEW.sur; e.moving=p==='walk'||p==='chase'; e.state=p==='chase'?'chase':'patrol';
   s.mode=p==='walk'?'walk':p==='chase'?'sprint':p==='crouch'?'crouch':'idle'; s.moving=p==='walk'||p==='chase';
+  if(VIEW.wat){ VIEW.watT=0; watcherPose(VIEW.wat,p==='chase'?'wall':'rest'); }
 }
 function closeViewer(){ VIEW=null; $('viewerUI').classList.add('hidden'); $('menu').classList.remove('hidden'); }
 function updateViewer(dt){
   const V=VIEW; V.t+=dt; if(V.auto) V.ang+=dt*0.25;
-  const ty=V.model==='entity'?1.6:1.0;
+  const ty=V.model==='entity'?1.6:V.model==='watcher'?1.55:1.0;
   camera.position.set(Math.sin(V.ang)*V.dist,ty-0.05+V.elev*V.dist,Math.cos(V.ang)*V.dist); camera.lookAt(0,ty,0); camera.rotation.z=0;
   V.key.intensity=Math.random()<0.03?0.25:2;
   if(V.model==='entity'){ V.ent.mesh.position.set(0,0,0); animateEntity(V.ent,dt,V.t); }
+  else if(V.model==='watcher'){ if(V.pose==='walk'&&(V.watT=(V.watT||0)-dt)<=0){ V.watT=1.3; watcherPose(V.wat,'random'); } }   // it never moves while watched: just a new pose each time you look
   else { const s=V.sur; if(s.moving) s.stepPhase+=dt*speedOf(s.mode)/STEP_LEN[s.mode]; animateSuit(s,dt,V.t); }
 }
 $('viewBtn').addEventListener('click',openViewer);
