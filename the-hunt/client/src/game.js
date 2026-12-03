@@ -617,30 +617,33 @@ function makeEntityMesh(){
 // smooth a value toward a target (frame-rate independent); r = 1-exp(-rate*dt)
 const SM=(o,k,v,r)=>{ o[k]+=(v-o[k])*r; };
 const STEP_LEN={idle:0.72,walk:0.72,sprint:1.12,crouch:0.45};   // meters per footstep
+let CR_ARM=1.15, CR_FO=0.7, CR_SPINE=0.09, CR_NECK=0.13;   // creep pose (tuned in the model viewer)
 function animateEntity(m,dt,t){
   const u=m.mesh.userData, v=(m.vel!==undefined)?m.vel:(m.moving?(m.state==='chase'?4.65:3.35):0);
   const w=clamp(v/3.4,0,1), hunt=!m.frozen&&(m.state==='chase'||m.burstT>0)&&w>0.25;
   const R=1-Math.exp(-16*dt), Rs=1-Math.exp(-7*dt), Rh=1-Math.exp(-30*dt);
-  m.walkPhase+=dt*v/2.8*Math.PI*2;                        // one full stride per 2.8 m actually travelled: no foot sliding
+  m.walkPhase+=dt*v/(2.8-1.1*(u.c||0))*Math.PI*2;          // one full stride per 2.8 m travelled (1.7 m creeping): no foot sliding
   const ph=m.walkPhase;
   let atk=null; if(m.atk){ m.atk.t+=dt; const dur=m.atk.type==='bite'?0.4:m.atk.type==='rip'?1.0:0.5; if(m.atk.t>dur) m.atk=null; else atk={type:m.atk.type,side:m.atk.side,q:m.atk.t/dur}; }
   const aS=atk?Math.sin(atk.q*Math.PI):0, rip=(atk&&atk.type==='rip')?(atk.q<0.55?Math.sin(atk.q/0.55*Math.PI/2):1-(atk.q-0.55)/0.45*1.4):0, grab=atk&&atk.type==='rip'&&atk.q>0.45;
   // legs: long backwards-knee stride, knee lifts during the swing
   u.c+=((m.crouching?1:0)-u.c)*(1-Math.exp(-8*dt)); const cr=u.c;
-  SM(u.hips.position,'y',1.55-cr*0.6,R);
+  const wc=Math.min(1,w*(1+cr*1.6));   // creeping is slow, but the limbs still move with purpose
+  SM(u.hips.position,'y',1.55-cr*0.62+Math.abs(Math.sin(ph))*0.03*cr*wc,R);
   u.legs.forEach((L,i)=>{ const p=ph+(i?Math.PI:0), s=Math.sin(p), lift=Math.max(0,Math.sin(p+1.3));
-    SM(L.th.pv.rotation,'x',0.6+s*0.42*w+cr*0.6,R); SM(L.sh.pv.rotation,'x',-1.3-lift*0.6*w-cr*0.7,R); SM(L.ft.pv.rotation,'x',0.9-s*0.22*w+lift*0.35*w+cr*0.35,R); });
+    // creeping: short, high-kneed, tiptoe steps instead of the long loping stride
+    SM(L.th.pv.rotation,'x',0.6+s*(0.42-0.22*cr)*wc+cr*(0.6+lift*0.35*wc),R); SM(L.sh.pv.rotation,'x',-1.3-lift*(0.6+0.5*cr)*wc-cr*0.7,R); SM(L.ft.pv.rotation,'x',0.9-s*0.22*wc+lift*0.35*wc+cr*(0.55+lift*0.3*wc),R); });
   // arms: hang and drag when slow; when it runs they stretch straight out in front, claws grasping (matches its own view)
   if(u.reach===undefined) u.reach=0; SM(u,'reach',(!m.frozen&&(hunt||v>3.9))?1:0,1-Math.exp(-6*dt)); const rc=u.reach||0;
-  u.arms.forEach((A,i)=>{ const sa=Math.sin(ph+(i?0:Math.PI)-0.7)*w, sw=(atk&&atk.type==='swipe'&&atk.side===A.side)?aS:0, sw2=sw*(1-rc*0.6), rp=rip*(1-rc*0.75);
-    SM(A.up.pv.rotation,'x',A.up.base+sa*0.16*(1-rc*0.6)+rc*1.12+Math.sin(t*0.9+i*2)*0.03+sw2*1.1+rp*1.25,(sw||rip)?Rh:Rs);
+  u.arms.forEach((A,i)=>{ const paw=Math.sin(ph+(i?0:Math.PI)), plift=Math.max(0,Math.sin(ph+(i?0:Math.PI)+1.2))*wc*cr, sa=Math.sin(ph+(i?0:Math.PI)-0.7)*w*(1-cr), sw=(atk&&atk.type==='swipe'&&atk.side===A.side)?aS:0, sw2=sw*(1-rc*0.6), rp=rip*(1-rc*0.75);
+    SM(A.up.pv.rotation,'x',A.up.base+sa*0.16*(1-rc*0.6)+rc*1.12+cr*(CR_ARM+paw*0.32*wc)+Math.sin(t*0.9+i*2)*0.03+sw2*1.1+rp*1.25,(sw||rip||cr>0.1)?Rh:Rs);
     SM(A.up.pv.rotation,'z',A.side*(0.15+rc*0.08)+(sw?A.side*(0.9-atk.q*1.7):0),sw?Rh:Rs);
-    SM(A.fo.pv.rotation,'x',-0.25+rc*0.3+Math.max(0,sa)*0.12*(1-rc)-sw*0.3-rip*0.35,rip?Rh:Rs); SM(A.ex.pv.rotation,'x',0.35-rc*0.25,Rs);
+    SM(A.fo.pv.rotation,'x',-0.25+rc*0.3+Math.max(0,sa)*0.12*(1-rc)-cr*(CR_FO+plift*0.5)-sw*0.3-rip*0.35,(rip||cr>0.1)?Rh:Rs); SM(A.ex.pv.rotation,'x',0.35-rc*0.25-cr*0.3,Rs);
     const clutch=rc*(0.5+0.5*Math.sin(t*5.5+i*1.9));   // claws open and snap shut as it reaches
-    A.fingers.forEach((F,k)=>{ SM(F.a.pv.rotation,'x',0.25-rc*0.45+clutch*0.55+Math.sin(t*(2.6+k*0.7)+i)*0.09-sw*0.4+(grab?0.7:0),R); SM(F.b.pv.rotation,'x',0.45+clutch*0.35+Math.sin(t*(3.3+k*0.9)+i*1.7)*0.1,R); }); });
+    A.fingers.forEach((F,k)=>{ SM(F.a.pv.rotation,'x',0.25-rc*0.45-cr*(0.35-plift*0.9)+clutch*0.55+Math.sin(t*(2.6+k*0.7)+i)*0.09-sw*0.4+(grab?0.7:0),R); SM(F.b.pv.rotation,'x',0.45+clutch*0.35+Math.sin(t*(3.3+k*0.9)+i*1.7)*0.1,R); }); });
   // spine: slow breathing, slight sway with the stride
-  u.spine.forEach((s,k)=>{ SM(s.pv.rotation,'x',s.base+Math.sin(t*1.3-k*0.5)*0.015+(hunt?-0.04:0),Rs); SM(s.pv.rotation,'z',Math.sin(ph-k*0.3)*0.025*w-(m.lean||0)*0.07,Rs); });
-  if(u.neck&&u.neck[0]) SM(u.neck[0].pv.rotation,'x',u.neck[0].base-(atk&&atk.type==='bite'?aS*0.55:0),Rh);   // neck lunges on a bite
+  u.spine.forEach((s,k)=>{ SM(s.pv.rotation,'x',s.base+Math.sin(t*1.3-k*0.5)*0.015+(hunt?-0.04:0)-cr*CR_SPINE,Rs); SM(s.pv.rotation,'z',Math.sin(ph-k*0.3)*(0.025*w+0.05*cr*wc)+Math.sin(t*0.7)*0.03*cr-(m.lean||0)*0.07,Rs); });
+  if(u.neck) u.neck.forEach((n,k)=>SM(n.pv.rotation,'x',n.base+cr*CR_NECK-(k===0&&atk&&atk.type==='bite'?aS*0.55:0),k===0?Rh:Rs));   // creeping: head held level, watching ahead   // neck lunges on a bite
   // head locks onto the camera; twitches are fast but eased, never single-frame snaps
   const cam=camera.position, want=clamp(angDiff(m.yaw,Math.atan2(-(cam.x-m.pos.x),-(cam.z-m.pos.z))),-1.4,1.4);
   u.track+=(want-u.track)*(1-Math.exp(-(m.frozen?1.2:3.5)*dt));
@@ -885,11 +888,12 @@ function animateEntityViewArms(vm,m,dt,t){
   const aS=atk?Math.sin(atk.q*Math.PI):0, bite=atk&&atk.type==='bite'?aS:0, rip=(atk&&atk.type==='rip')?(atk.q<0.55?Math.sin(atk.q/0.55*Math.PI/2):1-(atk.q-0.55)/0.45*1.4):0, grab=atk&&atk.type==='rip'&&atk.q>0.45;
   // body motion: sway per stride, dip on each footfall, lunge forward on a bite
   SM(vm.position,'x',Math.sin(ph)*0.03*w,R);
-  SM(vm.position,'y',-Math.abs(Math.sin(ph))*0.035*w-(tired?0.05:0)-bite*0.06,R);
+  const cr=m.crouching&&!m.disguised?1:0; u.cr=(u.cr||0)+(cr-(u.cr||0))*(1-Math.exp(-8*dt)); const c=u.cr;
+  SM(vm.position,'y',-Math.abs(Math.sin(ph))*0.035*w-(tired?0.05:0)-bite*0.06-c*0.04,R);
   SM(vm.position,'z',-bite*0.2-rip*0.28,Rh);
   u.arms.forEach(A=>{ const sd=A.sd, sw=(atk&&atk.type==='swipe'&&atk.side===sd)?aS:0;
     SM(A.sh.rotation,'y',sw?sd*(0.75-atk.q*1.8):sd*(0.1+bite*0.4-rip*0.12),(sw||rip)?Rh:R);
-    SM(A.up.pv.rotation,'x',1.42+Math.sin(t*1.1+sd)*0.025+Math.sin(ph+(sd>0?0:Math.PI))*0.1*w+(burst?0.3:0)-(tired?0.3:0)+sw*0.25-bite*0.25-rip*0.15,(sw||bite||rip)?Rh:R);
+    SM(A.up.pv.rotation,'x',1.42-c*(0.26-Math.sin(ph+(sd>0?0:Math.PI))*0.18*Math.min(1,w*2.5))+Math.sin(t*1.1+sd)*0.025+Math.sin(ph+(sd>0?0:Math.PI))*0.1*w*(1-c)+(burst?0.3:0)-(tired?0.3:0)+sw*0.25-bite*0.25-rip*0.15,(sw||bite||rip)?Rh:R);
     SM(A.up.pv.rotation,'z',-sd*0.08-(sw?sd*0.15:0),R);
     SM(A.fo.pv.rotation,'x',0.12-(burst?0.15:0)+sw*0.15,R); SM(A.wr.pv.rotation,'x',0.35-sw*0.45,R);
     A.fingers.forEach((F,k)=>{ SM(F.a.pv.rotation,'x',0.25+Math.sin(t*(2.4+k*0.6)+sd)*0.08-sw*0.5-(burst?0.25:0)+(grab?0.8:0),R); SM(F.b.pv.rotation,'x',0.5+Math.sin(t*(3+k*0.8))*0.1-sw*0.3,R); }); });
@@ -1619,14 +1623,15 @@ function openViewer(){
 function setViewerModel(mdl){
   VIEW.model=mdl; VIEW.ent.mesh.visible=mdl==='entity'; VIEW.sur.mesh.visible=mdl==='suit'; VIEW.wat.visible=mdl==='watcher'; VIEW.dist=mdl==='entity'?5.2:mdl==='watcher'?3.9:3.0;
   document.querySelectorAll('[data-model]').forEach(o=>o.classList.toggle('on',o.dataset.model===mdl));
-  document.querySelector('[data-pose="crouch"]').classList.toggle('hidden',mdl!=='suit');
+  document.querySelector('[data-pose="crouch"]').classList.toggle('hidden',mdl==='watcher');
+  document.querySelector('[data-pose="crouch"]').textContent=mdl==='entity'?'Creeping':'Crouching';
   document.querySelector('[data-pose="chase"]').textContent=mdl==='suit'?'Sprinting':mdl==='watcher'?'Pinning':'Chasing';
   document.querySelector('[data-pose="walk"]').textContent=mdl==='suit'?'Walking':mdl==='watcher'?'When you look back':'Stalking';
-  setViewerPose(VIEW.pose==='crouch'&&mdl!=='suit'?'idle':VIEW.pose);
+  setViewerPose(VIEW.pose==='crouch'&&mdl==='watcher'?'idle':VIEW.pose);
 }
 function setViewerPose(p){
   VIEW.pose=p; document.querySelectorAll('[data-pose]').forEach(o=>o.classList.toggle('on',o.dataset.pose===p));
-  const e=VIEW.ent, s=VIEW.sur; e.moving=p==='walk'||p==='chase'; e.state=p==='chase'?'chase':'patrol';
+  const e=VIEW.ent, s=VIEW.sur; e.moving=p==='walk'||p==='chase'||p==='crouch'; e.state=p==='chase'?'chase':'patrol'; e.crouching=p==='crouch'; e.vel=p==='crouch'?CONFIG.monsterSpeed*CONFIG.entityCrouchSpeed:undefined;
   s.mode=p==='walk'?'walk':p==='chase'?'sprint':p==='crouch'?'crouch':'idle'; s.moving=p==='walk'||p==='chase';
   if(VIEW.wat){ VIEW.watT=0; watcherPose(VIEW.wat,p==='chase'?'wall':'rest'); }
 }
