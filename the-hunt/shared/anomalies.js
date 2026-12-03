@@ -10,7 +10,7 @@ export const ANOMALIES=[
   {id:'shift',name:'WRONG WAY',desc:'The halls rearrange themselves. Don\'t trust the way you came.',w:2,apply:c=>{ c.wallShifts=true; }},
   {id:'watcher',name:'THE WATCHER',desc:'Something tall is standing in the halls. It only moves when no one is watching.',w:2,apply:c=>{ c.watcher=true; }},
   {id:'lastlight',name:'LIGHTS OUT',desc:'Every light is dead. All you have is a flashlight. [2]',w:2,apply:c=>{ c.lastLight=true; }},
-  {id:'vents',name:'VENT INFESTATION',desc:'Vents everywhere, and the smilers are restless.',w:2,apply:c=>{ c.ventDensity=0.065; c.ventWarn=9; c.ventSmilers=13; c.ventDeath=17; }},
+  {id:'vents',name:'VENT INFESTATION',desc:'Vents everywhere, and the smilers are restless.',w:2,apply:c=>{ c.ventDensity=0.075; c.ventWarn=9; c.ventSmilers=13; c.ventDeath=17; }},
 ];
 /** enabled: false = off, true = random, or an anomaly id to force that one */
 /** normalizes a lobby setting: false (off), true (random) or a valid anomaly id */
