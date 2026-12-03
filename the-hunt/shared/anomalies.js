@@ -18,6 +18,7 @@ export function anomalySetting(v){ if(v===false||v==='off') return false; if(typ
 export function pickAnomaly(seed,enabled=true){
   if(typeof enabled==='string'){ const a=ANOMALIES.find(x=>x.id===enabled&&x.name); if(a) return a; enabled=true; }
   if(!enabled) return ANOMALIES[0];
-  const r=makeRng(seed+'#anomaly')(), tot=ANOMALIES.reduce((a,b)=>a+b.w,0); let acc=0;
-  for(const a of ANOMALIES){ acc+=a.w/tot; if(r<acc) return a; } return ANOMALIES[0];
+  const pool=ANOMALIES.filter(a=>a.name);   // random always means a real anomaly (Off is how you get a normal round)
+  const r=makeRng(seed+'#anomaly')(), tot=pool.reduce((a,b)=>a+b.w,0); let acc=0;
+  for(const a of pool){ acc+=a.w/tot; if(r<acc) return a; } return pool[pool.length-1];
 }
