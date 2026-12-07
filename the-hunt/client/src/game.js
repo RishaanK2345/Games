@@ -1542,7 +1542,7 @@ const TINT_WARM=new THREE.Color(1,0.95,0.85), TINT_RED=new THREE.Color(1,0.12,0.
 const LIGHT_WARM=srgb(0xfff0cf), LIGHT_RED=srgb(0xff2a18), HEMI_SKY=srgb(0xe8d39a), HEMI_GND=srgb(0x4d4120), HEMI_RSKY=srgb(0xb0302a), HEMI_RGND=srgb(0x3a0d0a), FOG_RED=srgb(0x2a0806);
    // fully out (after the warning flicker)
 function updateAtmosphere(dt,cam){
-  const red=G.timeLeft<=CONFIG.redTime?1:0;
+  const red=(G.timeLeft<=CONFIG.redTime&&!G.lastLight)?1:0;   // LIGHTS OUT: no lights left to turn red (the red tint just blinded everyone)
   G.redK+=(red-G.redK)*(1-Math.exp(-1.2*dt));
   if(red&&!G.redAnnounced&&!G.over){ G.redAnnounced=true; SFX.powerDown(null,null,true); }   // lights go red (no text, just the sound)
   const inD=isDark(cam)?1:0; G.darkK+=(inD-G.darkK)*(1-Math.exp(-3*dt));
