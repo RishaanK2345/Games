@@ -36,7 +36,7 @@ export class GameRoom extends Room {
       this.unreadyAll(); this.sendLobby(); });
     this.onMessage('kick', (c, sid) => {   // the host can remove a player from the lobby (not once a round has started)
       if (!host(c) || this.phase !== 'lobby' || sid === c.sessionId) return;
-      const t = this.clients.find(x => x.sessionId === sid); if (!t) return;
+      const t = this.clients.find(x => x.sessionId === sid); if (!t || (t.userData && t.userData.admin)) return;   // the admin can't be kicked
       const h = this.humans.find(h => h.sid === sid); if (h) this.kicked.set(h.name, Date.now());
       t.leave(4001);   // 4001 = kicked (the client shows a message)
     });
