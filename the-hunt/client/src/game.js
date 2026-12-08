@@ -1036,7 +1036,7 @@ $('menuBtn').addEventListener('click',leaveGame);
    ===================================================================== */
 let NET=null;   // {room, me}
 let JOIN_TOK=0;
-/* ---------- ADMIN (hidden: Ctrl+Shift+K on the menu) ---------- */
+/* ---------- ADMIN (hidden: type "admin" on the menu) ---------- */
 let ADMIN=null;   // {room, key}
 function adminKeyStored(){ try{ return sessionStorage.getItem('huntAdmin')||''; }catch(e){ return ''; } }
 function openAdminPanel(){ if(G&&!G.over) return; PANELS.forEach(x=>$(x).classList.add('hidden')); $('menu').classList.add('hidden'); $('adminPanel').classList.remove('hidden');
@@ -1054,9 +1054,8 @@ async function adminUnlock(){
 }
 $('adminGo').addEventListener('click',adminUnlock); $('adminKey').addEventListener('keydown',e=>{ if(e.code==='Enter') adminUnlock(); e.stopPropagation(); });
 $('adminClose').addEventListener('click',closeAdminPanel);
-let ADMIN_TYPED='';   // or just type "admin" on the menu (some browsers keep Ctrl+Shift+K for themselves)
-addEventListener('keydown',e=>{ if($('menu').classList.contains('hidden')) return;
-  if(e.ctrlKey&&e.shiftKey&&e.code==='KeyK'){ e.preventDefault(); openAdminPanel(); return; }
+let ADMIN_TYPED='';   // typing the word "admin" on the main menu (outside a text box) opens the admin panel
+addEventListener('keydown',e=>{ if($('menu').classList.contains('hidden')||e.ctrlKey||e.metaKey||e.altKey) return;
   if(document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   if(e.key&&e.key.length===1){ ADMIN_TYPED=(ADMIN_TYPED+e.key.toLowerCase()).slice(-5); if(ADMIN_TYPED==='admin'){ ADMIN_TYPED=''; openAdminPanel(); } } }, true);
 function netLeave(){ JOIN_TOK++; if(NET){ const r=NET.room; NET=null; try{ r.leave(); }catch(e){} } }
