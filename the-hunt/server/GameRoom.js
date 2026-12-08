@@ -2,7 +2,7 @@
 // is ready, the round itself. The round runs on shared/sim.js, the same file
 // the browser uses offline, so the rules can never drift apart.
 import { Room } from '@colyseus/core';
-import { createRound, step, snapshot, pickEntity, roundSeed } from '../shared/sim.js';
+import { createRound, step, snapshot, pickEntity, roundSeed, addSurvivor } from '../shared/sim.js';
 import { botNames, cleanName, GAME_VERSION } from '../shared/roster.js';
 import { anomalySetting } from '../shared/anomalies.js';
 import { checkAdmin } from './admin.js';
@@ -22,6 +22,7 @@ export class GameRoom extends Room {
     this.phase = 'lobby';
     this.humans = [];         // [{sid, name, ready, host}] in join order
     this.watchers = [];       // [{sid, name}] admins watching (joined mid-round, or the lobby was full)
+    this.mids = [];           // survivors added mid-round (admins who jumped in): [{id,name,pid,admin,pos,yaw}]
     this.kicked = new Map();  // name -> when the host kicked them (they can't rejoin for a minute)
     this.settings = { size: [16, 20].includes(+o.size) ? +o.size : 16, anomalies: anomalySetting(o.anomalies), bots: true, entity: 'random' };
     this.countdown = -1; this.W = null; this.snapT = 0; this.round = 0; this.lastEntity = null;
@@ -41,7 +42,8 @@ export class GameRoom extends Room {
       t.leave(4001);   // 4001 = kicked (the client shows a message)
     });
     this.onMessage('hello', c => { this.sendLobby();   // a client is listening now: (re)send the lobby
-      if (this.phase === 'playing' && this.lastOpts && this.watchers.some(w => w.sid === c.sessionId)) { c.send('start', this.lastOpts); c.send('s', snapshot(this.W)); } });   // an admin who joined mid-round starts watching
+      if (this.phase === 'playing' && this.lastOpts && (this.watchers.some(w => w.sid === c.sessionId) || this.mids.some(m => m.pid === c.sessionId))) {   // an admin who joined mid-round: send them the round (with everyone added since)
+        c.send('start', { ...this.lastOpts, mid: this.mids }); c.send('s', snapshot(this.W)); } });
     this.onMessage('anomalies', (c, v) => { const a = anomalySetting(v); if (!host(c) || this.phase !== 'lobby' || this.settings.anomalies === a) return;
       this.settings.anomalies = a; this.unreadyAll(); this.sendLobby(); });
     // in a round: the latest input per player, and one-off actions (E, attacks, ability)
@@ -59,6 +61,13 @@ export class GameRoom extends Room {
     if ((o && o.v) !== GAME_VERSION) throw new Error('VERSION: the game was updated, refresh the page');
     const admin = !!(c.userData && c.userData.admin);
     if (admin) {   // shows up as ADMIN, like any other player
+      if (this.phase === 'playing' && o && o.mid && this.W && !this.W.over && this.humans.length < 6) {   // jump into the round in progress as a survivor
+        const a = addSurvivor(this.W, { name: 'ADMIN', pid: c.sessionId, admin: true });
+        const m = { id: a.id, name: a.name, pid: a.pid, admin: true, pos: { x: a.pos.x, z: a.pos.z }, yaw: a.yaw };
+        this.mids.push(m); this.humans.push({ sid: c.sessionId, name: 'ADMIN', ready: false, host: this.humans.length === 0, admin: true });
+        this.broadcast('ev', [{ t: 'joined', ...m }], { except: c });   // everyone else adds them; they get the round on 'hello'
+        this.sendLobby(); return;
+      }
       if (this.phase === 'lobby' && this.humans.length < 6) this.humans.push({ sid: c.sessionId, name: 'ADMIN', ready: false, host: this.humans.length === 0, admin: true });
       else { this.watchers.push({ sid: c.sessionId, name: 'ADMIN' });
 }
@@ -112,7 +121,7 @@ export class GameRoom extends Room {
     const entity = pickEntity(seed, roster.length, chosen, players.findIndex(q => q.key === this.lastEntity));
     this.lastEntity = players[entity] ? players[entity].key : null;
     const opts = { seed, size: this.settings.size, anomalies: this.settings.anomalies, roster, entity };
-    this.W = createRound(opts); this.W.lagComp = true; this.phase = 'playing'; this.countdown = -1; this.snapT = 0; this.lastOpts = opts;
+    this.W = createRound(opts); this.W.lagComp = true; this.phase = 'playing'; this.countdown = -1; this.snapT = 0; this.lastOpts = opts; this.mids = [];
     this.broadcast('start', opts);   // every client builds the identical round from these options
   }
   agentOf(c) { if (!this.W || this.phase !== 'playing') return null; const W = this.W; return [W.monster, ...W.survivors].find(a => a.pid === c.sessionId) || null; }

@@ -120,6 +120,29 @@ export function createRound(o) {
   if (CONFIG.watcher) { W.watcher = { pos: { x: 0, z: 0 }, yaw: 0, state: 'idle', t: 0, path: [], radius: 0.3, victim: -1, rng: makeRng(o.seed + '#watcher'), cells, repathT: 0 }; placeWatcher(W.watcher); }
   return W;
 }
+/** Adds a survivor to a round already in progress (an admin joining mid-round). The server picks the spot
+    (o.pos missing): somewhere reachable, far from the Entity and out of everyone's sight; clients get the same
+    o back (with pos) and add the identical survivor. */
+export function addSurvivor(W, o) {
+  bindRound(W);
+  if (W.survivors.some(s => s.id === o.id)) return W.survivors.find(s => s.id === o.id);
+  const id = o.id != null ? o.id : W.survivors.reduce((m, s) => Math.max(m, s.id), -1) + 1;
+  let pos = o.pos, yaw = o.yaw;
+  if (!pos) {
+    const N = W.map.N, S = W.map.S, m = W.monster, [mx, my] = cellOf(m.pos), reach = bfs(W.map, mx, my).dist, others = [m, ...W.survivors.filter(s => s.alive)];
+    let best = null, bestScore = -1;
+    for (let c = 0; c < N * N; c++) { if (reach[c] < 0) continue;
+      const p = { x: (c % N + 0.5) * S, z: (((c / N) | 0) + 0.5) * S };
+      const seen = others.some(a => dist2(a.pos, p) < 22 && los(a.pos.x, a.pos.z, p.x, p.z, 0.1));
+      const score = Math.min(reach[c], 14) + (seen ? 0 : 20) + Math.random();   // far from the Entity, unseen
+      if (score > bestScore) { bestScore = score; best = p; } }
+    pos = best || { ...W.survivors[0].pos }; yaw = Math.atan2(-(m.pos.x - pos.x), -(m.pos.z - pos.z)) + Math.PI;
+  }
+  const s = newAgent({ id, name: o.name || 'ADMIN', human: true, pid: o.pid || null, pos: { x: pos.x, z: pos.z }, yaw: yaw || 0 });
+  s.think = 0; s.admin = !!o.admin; s.costume = 0;
+  if (W.lastLight) { s.battery = CONFIG.flashBattery; s.flashOn = false; }
+  W.survivors.push(s); return s;
+}
 export const agentById = (W, id) => id === ENTITY_ID ? W.monster : W.survivors.find(s => s.id === id);
 
 /* =====================================================================

@@ -11,7 +11,7 @@ import { hashSeed, makeRng, clamp, dist2 } from '../../shared/rng.js';
 import { generateMap, neighbors, bfs, pathFrom } from '../../shared/mapgen.js';
 import { MAP, BOXES, setWorld, buildColliders, cellOf, nearby, pointBlocked, collide, los } from '../../shared/physics.js';
 import { ANOMALIES, pickAnomaly, anomalySetting } from '../../shared/anomalies.js';
-import { updateLastLight, lastLightFrac, mimicLight, createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
+import { addSurvivor, updateLastLight, lastLightFrac, mimicLight, createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
 import * as SIM from '../../shared/sim.js';
 import { BOT_NAMES, botNames as rosterBotNames, cleanName, GAME_VERSION } from '../../shared/roster.js';
 import { SERVER_URL, joinRoom, joinAdmin, wakeServer, isNetworkError } from './net.js';
@@ -505,12 +505,14 @@ function makeFlashlights(W,scene,pool){
   const mk=()=>{ const sp=new THREE.SpotLight(srgb(0xfff1d0),0,17,0.42,0.55,1.4); sp.target=new THREE.Object3D(); return sp; };
   W.myFlash=mk(); W.myFlash.position.set(0.18,-0.2,0); W.myFlash.target.position.set(0.05,-0.15,-6); camera.add(W.myFlash); camera.add(W.myFlash.target);
   const cone=new THREE.ConeGeometry(1.25,6.5,20,1,true); cone.translate(0,-3.25,0); cone.rotateX(Math.PI/2);   // apex at the lens, opening along -z
-  for(const sv of [...W.survivors,W.monster]){ const g=new THREE.Group(); scene.add(g);
-    const beam=new THREE.Mesh(cone,new THREE.MeshBasicMaterial({color:srgb(0xffe9b8),transparent:true,opacity:0.055,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false})); g.add(beam);
-    const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:GLOW_TEX,color:srgb(0xfff1d0),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false})); glow.scale.setScalar(0.5); g.add(glow);
-    sv.flashRig={g,beam,glow}; g.visible=false; }
+  W.flashCone=cone; for(const sv of [...W.survivors,W.monster]) addFlashRig(sv,scene,cone);
   W.flashPool=[]; for(let k=0;k<(HI()?2:1);k++){ const sp=mk(); scene.add(sp); scene.add(sp.target); W.flashPool.push(sp); }   // real lights for the nearest other flashlights only
   for(const pl of pool) pl.visible=false;   // every ceiling light is dead all round: drop them from the shaders entirely
+}
+function addFlashRig(sv,scene,cone){ const g=new THREE.Group(); scene.add(g);
+    const beam=new THREE.Mesh(cone,new THREE.MeshBasicMaterial({color:srgb(0xffe9b8),transparent:true,opacity:0.055,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false})); g.add(beam);
+    const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:GLOW_TEX,color:srgb(0xfff1d0),transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false})); glow.scale.setScalar(0.5); g.add(glow);
+    sv.flashRig={g,beam,glow}; g.visible=false;
 }
 function drawFlashlights(host){
   const W=G; if(!W.lastLight) return; const p=W.player;
@@ -929,7 +931,7 @@ function startGame(code,lob){   // offline round from the local lobby (bots fill
 }
 /** build the round (identical on every machine for the same options), then the 3D scene around it */
 function beginRound(opts,myPid,net){
-  const W=createRound(opts);
+  const W=createRound(opts); for(const mj of (opts.mid||[])) addSurvivor(W,mj);   // admins who jumped into this round
   SET.gfx=PREF.gfx; setupRenderer();
   const world=buildScene(W.map), T=CONFIG.wallThick;
   for(const s of W.survivors){ s.mesh=makeSurvivorMesh(s.id); world.scene.add(s.mesh); }
@@ -1049,8 +1051,8 @@ async function adminUnlock(){
   try{ sessionStorage.setItem('huntAdmin',key); }catch(e){}
   ADMIN={room,key}; $('adminLogin').classList.add('hidden'); $('adminNote').textContent='Live games (updates every 2s)';
   room.onMessage('games',list=>{ if(!ADMIN||ADMIN.room!==room) return;
-    $('adminList').innerHTML=list.length?list.map(g=>`<div class="ag"><div><b>${esc(g.code)}</b> · ${g.phase==='playing'?'in a round'+(g.timeLeft!=null?' ('+Math.floor(g.timeLeft/60)+':'+String(g.timeLeft%60).padStart(2,'0')+' left)':'')+(g.anomaly?' · '+esc(g.anomaly):''):'lobby '+g.players.length+'/6'}${g.watching?' · '+g.watching+' watching':''}<div class="who">${g.players.map(esc).join(', ')||'(empty)'}</div></div><button class="opt" data-adm="${esc(g.code)}">${g.phase==='playing'?'Spectate':'Join'}</button></div>`).join(''):'<div class="none">No games running right now.</div>';
-    $('adminList').querySelectorAll('[data-adm]').forEach(b=>b.addEventListener('click',()=>{ const code=b.dataset.adm, k=ADMIN.key; try{ ADMIN.room.leave(); }catch(e){} ADMIN=null; $('adminLogin').classList.remove('hidden'); $('adminPanel').classList.add('hidden'); openOnlineLobby(code,k); })); });
+    $('adminList').innerHTML=list.length?list.map(g=>`<div class="ag"><div><b>${esc(g.code)}</b> · ${g.phase==='playing'?'in a round'+(g.timeLeft!=null?' ('+Math.floor(g.timeLeft/60)+':'+String(g.timeLeft%60).padStart(2,'0')+' left)':'')+(g.anomaly?' · '+esc(g.anomaly):''):'lobby '+g.players.length+'/6'}${g.watching?' · '+g.watching+' watching':''}<div class="who">${g.players.map(esc).join(', ')||'(empty)'}</div></div>${g.phase==='playing'?`<span><button class="opt" data-adm="${esc(g.code)}">Spectate</button> <button class="opt" data-adm="${esc(g.code)}" data-mid="1"${g.players.length>=6?' disabled title="All 6 slots are real players"':''}>Join round</button></span>`:`<button class="opt" data-adm="${esc(g.code)}">Join</button>`}</div>`).join(''):'<div class="none">No games running right now.</div>';
+    $('adminList').querySelectorAll('[data-adm]').forEach(b=>b.addEventListener('click',()=>{ const code=b.dataset.adm, k=ADMIN.key, mid=!!b.dataset.mid; try{ ADMIN.room.leave(); }catch(e){} ADMIN=null; $('adminLogin').classList.remove('hidden'); $('adminPanel').classList.add('hidden'); openOnlineLobby(code,k,mid); })); });
   room.onLeave(()=>{ if(ADMIN&&ADMIN.room===room){ ADMIN=null; $('adminLogin').classList.remove('hidden'); $('adminNote').textContent='Disconnected from the server.'; } });
 }
 $('adminGo').addEventListener('click',adminUnlock); $('adminKey').addEventListener('keydown',e=>{ if(e.code==='Enter') adminUnlock(); e.stopPropagation(); });
@@ -1064,7 +1066,7 @@ function initModeButtons(){
   const on=$('modeOnline'); on.disabled=!SERVER_URL; on.title=SERVER_URL?'':'No game server is set up for this site yet';
   document.querySelectorAll('.opt[data-g="net"]').forEach(b=>b.classList.toggle('on',b.dataset.v===SET.net));
 }
-async function openOnlineLobby(code,adminKey){
+async function openOnlineLobby(code,adminKey,mid){
   if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
   netLeave(); clearInterval(lobbyTimer);
   PANELS.forEach(x=>$(x).classList.add('hidden')); $('end').classList.add('hidden'); $('lobby').classList.remove('hidden');
@@ -1072,7 +1074,7 @@ async function openOnlineLobby(code,adminKey){
   LOBBY=null; SFX.init();
   let room; const tok=++JOIN_TOK, t0=performance.now();
   for(;;){   // the free server sleeps when idle: keep retrying while it wakes up instead of failing straight away
-    try{ room=await joinRoom(code,{name:playerName(),v:GAME_VERSION,size:SET.size,anomalies:anomalySetting(SET.anomaly),...(adminKey?{admin:adminKey}:{})}); break; }
+    try{ room=await joinRoom(code,{name:playerName(),v:GAME_VERSION,size:SET.size,anomalies:anomalySetting(SET.anomaly),...(adminKey?{admin:adminKey,mid:!!mid}:{})}); break; }
     catch(e){ if(tok!==JOIN_TOK) return;   // they backed out meanwhile
       const waited=(performance.now()-t0)/1000;
       if(isNetworkError(e)&&waited<90){ wakeServer(); $('lbStatus').textContent=`Waking up the server… ${Math.round(waited)}s (it sleeps when nobody's playing, this can take up to a minute)`; await new Promise(r=>setTimeout(r,3000)); if(tok!==JOIN_TOK) return; continue; }
@@ -1463,6 +1465,8 @@ function handleEvent(e){
       else if(a&&Math.hypot(a.pos.x-camera.position.x,a.pos.z-camera.position.z)<14) SFX.click(a.pos.x,a.pos.z,0.12);   // the Entity can hear it
       break;
     case 'costume': if(a&&G.net) a.costume=e.v; if(me(a)) showMsg(e.v===1?'EVERYONE ELSE SEES YOU AS THE ENTITY':e.v===2?'EVERYONE ELSE SEES YOU AS THE WATCHER':'DISGUISE OFF',1.6); break;
+    case 'joined': if(!agentById(G,e.id)){ const s=addSurvivor(G,e); s.mesh=makeSurvivorMesh(s.id); G.scene.add(s.mesh); if(G.lastLight&&G.flashCone) addFlashRig(s,G.scene,G.flashCone); }
+      showMsg(esc(e.name||'ADMIN')+' JOINED THE ROUND',2); break;
     case 'wGone': if(G.watcher&&G.net) G.watcher.state='gone'; break;
     case 'ventKick': if(me(a)){ showMsg('THE VENT SPITS YOU OUT',2); G.flash=Math.max(G.flash,0.25); } break;
     case 'smilers': if(me(a)&&!G.jump){ G.jump={t:0,s:a}; SFX.scream(); } break;
@@ -1926,7 +1930,9 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   _tint:{get:()=>_tint,configurable:true},
   _wd:{get:()=>_wd,configurable:true},
   _wh:{get:()=>_wh,configurable:true},
+  addFlashRig:{get:()=>addFlashRig,configurable:true},
   addInteractable:{get:()=>addInteractable,configurable:true},
+  addSurvivor:{get:()=>addSurvivor,configurable:true},
   adminKeyStored:{get:()=>adminKeyStored,configurable:true},
   agentById:{get:()=>agentById,configurable:true},
   angDiff:{get:()=>angDiff,configurable:true},
