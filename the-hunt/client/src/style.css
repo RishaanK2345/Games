@@ -86,3 +86,6 @@
 #adminList .ag b{letter-spacing:2px;color:#f3c96b}
 #adminList .ag .who{opacity:.75;font-size:12px}
 #adminList .none{opacity:.6;font-size:13px;margin-top:8px}
+
+.lbRow .kick{margin-left:8px;font:inherit;font-size:10px;letter-spacing:1px;padding:2px 6px;background:transparent;color:#e07a5f;border:1px solid rgba(224,122,95,.55);border-radius:3px;cursor:pointer}
+.lbRow .kick:hover{background:rgba(224,122,95,.18)}

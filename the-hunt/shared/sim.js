@@ -93,7 +93,7 @@ export function createRound(o) {
   for (let k = 0; k < survRoster.length; k++) {
     const q = survRoster[k], c = taken[k], p = cc(c);
     const s = newAgent({ id: k, name: q.name, human: !!q.human, pid: q.pid || null, pos: { x: p.x + (rnd() - 0.5) * 1.6, z: p.z + (rnd() - 0.5) * 1.6 }, yaw: rnd() * 6.28 });
-    s.think = rnd() * 2; survivors.push(s);
+    s.think = rnd() * 2; s.admin = !!q.admin; s.costume = 0; survivors.push(s);
   }
   const mp = cc(far), eq = ent >= 0 ? roster[ent] : null;
   const botAbility = makeRng(o.seed + '#ability')() < 0.5 ? 'dash' : 'mimic';
@@ -328,6 +328,7 @@ function doAction(a, act) {
   else if (a.isMonster && act.a === 'attack' && (act.type === 'bite' || act.type === 'swipe')) entityAttack(a, act.type, act.el);
   else if (a.isMonster && act.a === 'ability') useAbility(a);
   else if (!a.isMonster && act.a === 'push') shove(a);
+  else if (!a.isMonster && a.admin && act.a === 'costume' && (act.v === 1 || act.v === 2)) { a.costume = a.costume === act.v ? 0 : act.v; emit({ t: 'costume', id: a.id, v: a.costume }); }   // admin only: look like the Entity (1) or the Watcher (2). Purely cosmetic
   else if (a.isMonster && act.a === 'pick' && a.frozen && (act.ab === 'dash' || act.ab === 'mimic')) { a.ability = act.ab; emit({ t: 'ability', ab: act.ab }); }
 }
 /** the vent this agent can use right now (same rules as the on-screen prompt) */
@@ -802,7 +803,7 @@ export function snapshot(W) {
   return {
     tl: r2(W.timeLeft), el: r2(W.elapsed),
     s: W.survivors.map(s => [s.id, r2(s.pos.x), r2(s.pos.z), r2(s.yaw), r2(s.pitch), s.mode, s.moving ? 1 : 0, s.crouching ? 1 : 0, r2(s.leanOff || 0), s.alive ? 1 : 0,
-      s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0), r2(s.campT || 0), r2(s.campPingT || 0), s.pinWall ? 1 : 0, s.flashOn ? 1 : 0, r2(s.battery == null ? -1 : s.battery)]),
+      s.inVent ? s.inVent.id : -1, r2(s.stamina), s.exhausted ? 1 : 0, r2(s.sanity), r2(s.exhaustT || 0), r2(s.lean || 0), r2(s.lateVent == null ? CONFIG.lateVentTime : s.lateVent), r2(s.downT || 0), r2(s.pushCD || 0), r2(s.campT || 0), r2(s.campPingT || 0), s.pinWall ? 1 : 0, s.flashOn ? 1 : 0, r2(s.battery == null ? -1 : s.battery), s.alive ? (s.costume || 0) : 0, s.admin ? 1 : 0]),
     m: { x: r2(m.pos.x), z: r2(m.pos.z), yaw: r2(m.yaw), pitch: r2(m.pitch), lean: r2(m.lean || 0), leanOff: r2(m.leanOff || 0), mode: m.mode, moving: m.moving ? 1 : 0, crouching: m.crouching ? 1 : 0, state: m.state,
       disguised: m.disguised ? 1 : 0, look: m.look, revealT: r2(m.revealT), burstT: r2(m.burstT), burstCD: r2(m.burstCD), mimicCD: r2(m.mimicCD), biteCD: r2(m.biteCD),
       swipeCD: r2(m.swipeCD), pounceT: r2(m.pounceT || 0), ripCD: r2(m.ripCD), ripT: r2(m.ripT), cooldown: r2(m.cooldown), atkLock: r2(m.atkLock), frozen: m.frozen ? 1 : 0, ability: m.ability, fl: m.flashOn ? 1 : 0, bat: r2(m.battery == null ? -1 : m.battery), seen: m.seen },

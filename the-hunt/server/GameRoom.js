@@ -22,6 +22,7 @@ export class GameRoom extends Room {
     this.phase = 'lobby';
     this.humans = [];         // [{sid, name, ready, host}] in join order
     this.watchers = [];       // [{sid, name}] admins watching (joined mid-round, or the lobby was full)
+    this.kicked = new Map();  // name -> when the host kicked them (they can't rejoin for a minute)
     this.settings = { size: [16, 20].includes(+o.size) ? +o.size : 16, anomalies: anomalySetting(o.anomalies), bots: true, entity: 'random' };
     this.countdown = -1; this.W = null; this.snapT = 0; this.round = 0; this.lastEntity = null;
 
@@ -33,6 +34,12 @@ export class GameRoom extends Room {
     this.onMessage('bots', (c, on) => { if (!host(c) || this.phase !== 'lobby') return;
       this.settings.bots = !!on; if (!this.settings.bots && String(this.settings.entity).startsWith('bot:')) this.settings.entity = 'random';
       this.unreadyAll(); this.sendLobby(); });
+    this.onMessage('kick', (c, sid) => {   // the host can remove a player from the lobby (not once a round has started)
+      if (!host(c) || this.phase !== 'lobby' || sid === c.sessionId) return;
+      const t = this.clients.find(x => x.sessionId === sid); if (!t) return;
+      const h = this.humans.find(h => h.sid === sid); if (h) this.kicked.set(h.name, Date.now());
+      t.leave(4001);   // 4001 = kicked (the client shows a message)
+    });
     this.onMessage('hello', c => { this.sendLobby();   // a client is listening now: (re)send the lobby
       if (this.phase === 'playing' && this.lastOpts && this.watchers.some(w => w.sid === c.sessionId)) { c.send('start', this.lastOpts); c.send('s', snapshot(this.W)); } });   // an admin who joined mid-round starts watching
     this.onMessage('anomalies', (c, v) => { const a = anomalySetting(v); if (!host(c) || this.phase !== 'lobby' || this.settings.anomalies === a) return;
@@ -52,19 +59,21 @@ export class GameRoom extends Room {
     if ((o && o.v) !== GAME_VERSION) throw new Error('VERSION: the game was updated, refresh the page');
     const admin = !!(c.userData && c.userData.admin);
     if (admin) {   // shows up as ADMIN, like any other player
-      if (this.phase === 'lobby' && this.humans.length < 6) this.humans.push({ sid: c.sessionId, name: 'ADMIN', ready: false, host: this.humans.length === 0 });
+      if (this.phase === 'lobby' && this.humans.length < 6) this.humans.push({ sid: c.sessionId, name: 'ADMIN', ready: false, host: this.humans.length === 0, admin: true });
       else { this.watchers.push({ sid: c.sessionId, name: 'ADMIN' });
 }
       this.sendLobby(); return;
     }
     if (this.phase !== 'lobby') throw new Error('A round is already in progress in this room');
     if (this.humans.length >= 6) throw new Error('That room is full');
-    this.humans.push({ sid: c.sessionId, name: cleanName(o && o.name), ready: false, host: this.humans.length === 0 });
+    const name = cleanName(o && o.name), kt = this.kicked.get(name);
+    if (kt && Date.now() - kt < 60000) throw new Error('You were kicked from this room. Try again in a minute.');
+    this.humans.push({ sid: c.sessionId, name, ready: false, host: this.humans.length === 0 });
     this.sendLobby();
   }
   seatWatchers() {   // between rounds, watching admins take any free slot
     while (this.phase === 'lobby' && this.watchers.length && this.humans.length < 6) { const w = this.watchers.shift();
-      this.humans.push({ sid: w.sid, name: w.name, ready: false, host: this.humans.length === 0 }); }
+      this.humans.push({ sid: w.sid, name: w.name, ready: false, host: this.humans.length === 0, admin: true }); }
   }
 
   onLeave(c) {
@@ -84,7 +93,7 @@ export class GameRoom extends Room {
 
   /* ---------- lobby ---------- */
   slots() {   // humans in join order, then bots to fill 6 (if AI is on)
-    const out = this.humans.map(h => ({ key: h.sid, name: h.name, host: h.host, ready: h.ready, bot: false }));
+    const out = this.humans.map(h => ({ key: h.sid, name: h.name, host: h.host, ready: h.ready, bot: false, ...(h.admin ? { admin: true } : {}) }));
     if (this.settings.bots) botNames(this.code, this.humans.map(h => h.name)).slice(0, 6 - out.length)
       .forEach((n, i) => out.push({ key: 'bot:' + i, name: n, host: false, ready: true, bot: true }));
     return out;
@@ -97,7 +106,7 @@ export class GameRoom extends Room {
   }
   startRound() {
     const players = this.slots();
-    const roster = players.map(q => ({ name: q.name, human: !q.bot, pid: q.bot ? null : q.key }));
+    const roster = players.map(q => ({ name: q.name, human: !q.bot, pid: q.bot ? null : q.key, ...(q.admin ? { admin: true } : {}) }));
     const chosen = players.findIndex(q => q.key === this.settings.entity);
     this.round++; const seed = roundSeed(this.code, this.round);
     const entity = pickEntity(seed, roster.length, chosen, players.findIndex(q => q.key === this.lastEntity));

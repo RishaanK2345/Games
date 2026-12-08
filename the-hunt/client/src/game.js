@@ -1004,7 +1004,7 @@ function survivorControls(p){
   if(p.camped) return 'THE ENTITY SAW WHERE YOU ARE';
   if((p.campT||0)>CONFIG.campWarn) return 'Staying still: revealed in '+Math.ceil(CONFIG.campTime-p.campT)+'s unless you move '+CONFIG.campRadius+'m';
   if(p.inVent) return '[E] climb out  ·  [Hold 1] look back';
-  return [...(G.lastLight?['[2] flashlight']:[]),p.exhausted?'[Shift] sprint '+Math.ceil(p.exhaustT||0)+'s':'[Shift] sprint','[C] crouch',p.pushCD>0?'[F] shove '+Math.ceil(p.pushCD)+'s':'[F] shove','[Space+A/D] lean','[Hold 1] look back',late?'[E] vent ('+CONFIG.lateVentTime+'s limit)':'[E] vent'].join('  ·  ');
+  return [...(p.admin?[p.costume===1?'[3] stop looking like the Entity':p.costume===2?'[4] stop looking like the Watcher':'[3] look like the Entity · [4] look like the Watcher']:[]),...(G.lastLight?['[2] flashlight']:[]),p.exhausted?'[Shift] sprint '+Math.ceil(p.exhaustT||0)+'s':'[Shift] sprint','[C] crouch',p.pushCD>0?'[F] shove '+Math.ceil(p.pushCD)+'s':'[F] shove','[Space+A/D] lean','[Hold 1] look back',late?'[E] vent ('+CONFIG.lateVentTime+'s limit)':'[E] vent'].join('  ·  ');
 }
 function updateLookUI(){
   const inRound=!!(G&&!G.over&&!G.menuOpen);
@@ -1020,7 +1020,8 @@ canvas.addEventListener('mousedown',e=>{
 addEventListener('mouseup',()=>{ dragging=false; });
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('keydown',e=>{ if(G&&G.menuOpen&&!G.over){ if(e.code==='Escape'&&noLock) resumeGame(); return; }   // menu open: no game input
-  keys[e.code]=true; if(G&&!G.paused&&!G.player.alive&&!G.player.isMonster&&(e.code==='ArrowRight'||e.code==='ArrowLeft')){ e.preventDefault(); cycleSpectate(e.code==='ArrowRight'?1:-1); } if(e.code==='Space'&&G&&!G.paused) e.preventDefault(); if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&!e.repeat&&G&&!G.over&&!G.paused&&G.player.isMonster) pushAction({a:'ability'}); if(e.code==='KeyE'&&!e.repeat) tryInteract(); if(e.code==='Digit2'&&!e.repeat&&G&&!G.paused&&!G.over&&G.lastLight&&!G.player.isMonster&&G.player.alive&&!G.player.inVent) toggleFlash(); if(e.code==='KeyF'&&!e.repeat&&G&&!G.over&&!G.paused&&!G.player.isMonster&&G.player.alive) pushAction({a:'push'}); if(G&&!G.paused&&G.player.isMonster&&!e.repeat){ if(G.monster.frozen){ if(e.code==='Digit1') chooseAbility(G.monster,'dash'); if(e.code==='Digit2') chooseAbility(G.monster,'mimic'); } else { if(e.code==='Digit1') G.attackReq='bite'; if(e.code==='Digit2'){ if(mimicLight(G.monster)){ if(G.monster.disguised) toggleFlash(); else showMsg('FLASHLIGHT: ONLY WHILE DISGUISED',1.4); } else G.attackReq='swipe'; } } } if(e.code==='Space'&&G&&!G.player.alive) cycleSpectate(); if(e.code==='Escape'&&G&&noLock&&!G.over){ if(G.menuOpen) resumeGame(); else pauseGame(); } });
+  keys[e.code]=true; if(G&&!G.paused&&!G.player.alive&&!G.player.isMonster&&(e.code==='ArrowRight'||e.code==='ArrowLeft')){ e.preventDefault(); cycleSpectate(e.code==='ArrowRight'?1:-1); } if(e.code==='Space'&&G&&!G.paused) e.preventDefault(); if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&!e.repeat&&G&&!G.over&&!G.paused&&G.player.isMonster) pushAction({a:'ability'}); if(e.code==='KeyE'&&!e.repeat) tryInteract(); if(e.code==='Digit2'&&!e.repeat&&G&&!G.paused&&!G.over&&G.lastLight&&!G.player.isMonster&&G.player.alive&&!G.player.inVent) toggleFlash();
+  if((e.code==='Digit3'||e.code==='Digit4')&&!e.repeat&&G&&!G.paused&&!G.over&&G.net&&G.player.admin&&!G.player.isMonster&&G.player.alive) pushAction({a:'costume',v:e.code==='Digit3'?1:2}); if(e.code==='KeyF'&&!e.repeat&&G&&!G.over&&!G.paused&&!G.player.isMonster&&G.player.alive) pushAction({a:'push'}); if(G&&!G.paused&&G.player.isMonster&&!e.repeat){ if(G.monster.frozen){ if(e.code==='Digit1') chooseAbility(G.monster,'dash'); if(e.code==='Digit2') chooseAbility(G.monster,'mimic'); } else { if(e.code==='Digit1') G.attackReq='bite'; if(e.code==='Digit2'){ if(mimicLight(G.monster)){ if(G.monster.disguised) toggleFlash(); else showMsg('FLASHLIGHT: ONLY WHILE DISGUISED',1.4); } else G.attackReq='swipe'; } } } if(e.code==='Space'&&G&&!G.player.alive) cycleSpectate(); if(e.code==='Escape'&&G&&noLock&&!G.over){ if(G.menuOpen) resumeGame(); else pauseGame(); } });
 addEventListener('keyup',e=>{ keys[e.code]=false; });
 addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; });
 document.querySelectorAll('.opt[data-g]').forEach(b=>b.addEventListener('click',()=>{ document.querySelectorAll(`.opt[data-g="${b.dataset.g}"]`).forEach(o=>o.classList.remove('on')); b.classList.add('on'); SET[b.dataset.g]=(b.dataset.g==='time'||b.dataset.g==='size')?+b.dataset.v:b.dataset.v; }));
@@ -1090,7 +1091,8 @@ async function openOnlineLobby(code,adminKey){
   room.onMessage('s',S=>{ if(G&&G.net===NET) applySnapshot(S); });
   room.onMessage('ev',evs=>{ if(G&&G.net===NET) G.events.push(...evs); });
   room.onMessage('fix',f=>{ if(G&&G.net===NET){ G.player.pos.x=f.x; G.player.pos.z=f.z; } });
-  room.onLeave(()=>{ if(!NET||NET.room!==room) return; NET=null;
+  room.onLeave(code=>{ if(!NET||NET.room!==room) return; NET=null;
+    if(code===4001){ if(G&&G.net) leaveGame(true); PANELS.forEach(x=>$(x).classList.add('hidden')); $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); $('menuNote').textContent='You were kicked from the room by the host.'; return; }
     const inRound=G&&G.net&&!G.over; if(G&&G.net) leaveGame(true);
     if(inRound||!$('lobby').classList.contains('hidden')){ PANELS.forEach(x=>$(x).classList.add('hidden')); $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); $('menuNote').textContent='Lost connection to the room.'; } });
   room.send('hello');   // handlers are ready: ask for the lobby
@@ -1113,8 +1115,8 @@ function netUpdate(dt){
 function applySnapshot(S){
   const p=G.player; G.timeLeft=S.tl; G.elapsed=S.el; G.snapEl=S.el; G.snapAt=performance.now();
   for(const r of S.s){ const a=agentById(G,r[0]); if(!a) continue;
-    const [,x,z,yaw,pitch,mode,moving,cr,leanOff,alive,vent,st,ex,san,exT,lean,lv,down,pcd,camp,cping,pw,fl,bat]=r;
-    a.pinWall=!!pw; a.flashOn=!!fl; if(bat>=0) a.battery=bat; a.campT=camp||0; a.campPingT=cping||0; a.camped=a.campPingT>0; a.stamina=st; a.exhausted=!!ex; a.sanity=san; a.exhaustT=exT; a.lateVent=lv; a.downT=down; a.pushCD=pcd;
+    const [,x,z,yaw,pitch,mode,moving,cr,leanOff,alive,vent,st,ex,san,exT,lean,lv,down,pcd,camp,cping,pw,fl,bat,cos,adm]=r;
+    a.costume=cos||0; a.admin=!!adm; a.pinWall=!!pw; a.flashOn=!!fl; if(bat>=0) a.battery=bat; a.campT=camp||0; a.campPingT=cping||0; a.camped=a.campPingT>0; a.stamina=st; a.exhausted=!!ex; a.sanity=san; a.exhaustT=exT; a.lateVent=lv; a.downT=down; a.pushCD=pcd;
     const v=vent>=0?G.vents[vent]:null; if(a.inVent!==v){ if(a.inVent&&a.inVent.occupant===a) a.inVent.occupant=null; a.inVent=v; if(v) v.occupant=a; }
     if(a===p) continue;   // your own movement is predicted locally
     a.net={x,z,yaw}; if(!a.alive||a.inVent){ a.pos.x=x; a.pos.z=z; } a.pitch=pitch; a.mode=mode; a.moving=!!moving; a.crouching=!!cr; a.leanOff=leanOff; a.lean=lean||0; }
@@ -1197,11 +1199,12 @@ function lobbyTick(dt){
   renderLobby();
 }
 function renderLobby(){
-  const L=LOBBY; if(!L) return;
+  const L=LOBBY; if(!L) return; const meHost=!!(L.online&&(L.players.find(q=>q.you)||{}).host);
   { const sz=L.online?L.size:SET.size; $('lbInfo').innerHTML=`${({16:'Medium',20:'Large'})[sz]||'Medium'} map · ${fmt(ROUND_TIME[sz])}<br>Anomalies: ${L.anomalies===false?'off':L.anomalies===true?'random':esc((ANOMALIES.find(a=>a.id===L.anomalies)||{}).name||'random')}`+(L.online?'<br>Online room':''); }
   $('botsOn').classList.toggle('on',L.bots); $('botsOff').classList.toggle('on',!L.bots);
   $('lbList').innerHTML=L.players.map((q,i)=>(!q.joined||(q.bot&&!L.bots))?`<div class="lbRow empty"><span class="slot">${i+1}</span><span class="n">${L.bots?'waiting for player…':'empty slot'}</span></div>`
-    :`<div class="lbRow${q.ready?' ready':''}${q.you?' you':''}"><span class="slot">${i+1}</span><span class="n">${q.name.replace(/[<>&]/g,'')}</span>${i===L.entity?'<span class="tag ent">ENTITY</span>':''}${q.host?'<span class="tag">HOST</span>':''}${q.you?'<span class="tag">YOU</span>':q.bot?'<span class="tag">BOT</span>':''}<span class="st">${q.ready?'✓ READY':'not ready'}</span></div>`).join('');
+    :`<div class="lbRow${q.ready?' ready':''}${q.you?' you':''}"><span class="slot">${i+1}</span><span class="n">${q.name.replace(/[<>&]/g,'')}</span>${i===L.entity?'<span class="tag ent">ENTITY</span>':''}${q.host?'<span class="tag">HOST</span>':''}${meHost&&!q.you&&!q.bot&&q.key?`<button class="kick" data-kick="${esc(q.key)}" title="Kick from the room">KICK</button>`:''}${q.you?'<span class="tag">YOU</span>':q.bot?'<span class="tag">BOT</span>':''}<span class="st">${q.ready?'✓ READY':'not ready'}</span></div>`).join('');
+  $('lbList').querySelectorAll('[data-kick]').forEach(b=>b.addEventListener('click',()=>{ if(NET) NET.room.send('kick',b.dataset.kick); }));
   const you=L.players.find(q=>q.you)||L.players[0], inRoom=L.players.filter(q=>!q.bot||L.bots), joined=inRoom.filter(q=>q.joined).length, ready=inRoom.filter(q=>q.ready).length;
   $('readyBtn').textContent=you.ready?'CANCEL READY':'READY';
   // Entity choice: everyone sees what the host picked
@@ -1459,6 +1462,7 @@ function handleEvent(e){
       if(me(a)){ if(!e.on) p.flashWant=false; if(e.dead) showMsg('YOUR FLASHLIGHT DIED',1.6); }
       else if(a&&Math.hypot(a.pos.x-camera.position.x,a.pos.z-camera.position.z)<14) SFX.click(a.pos.x,a.pos.z,0.12);   // the Entity can hear it
       break;
+    case 'costume': if(a&&G.net) a.costume=e.v; if(me(a)) showMsg(e.v===1?'EVERYONE ELSE SEES YOU AS THE ENTITY':e.v===2?'EVERYONE ELSE SEES YOU AS THE WATCHER':'DISGUISE OFF',1.6); break;
     case 'wGone': if(G.watcher&&G.net) G.watcher.state='gone'; break;
     case 'ventKick': if(me(a)){ showMsg('THE VENT SPITS YOU OUT',2); G.flash=Math.max(G.flash,0.25); } break;
     case 'smilers': if(me(a)&&!G.jump){ G.jump={t:0,s:a}; SFX.scream(); } break;
@@ -1508,6 +1512,21 @@ function drainEvents(){ if(!G) return; const evs=G.events.splice(0); for(const e
    ENTITY JUMPSCARE (plays when it catches you)
    ===================================================================== */
 const _hw=new THREE.Vector3();
+/** admin costumes: everyone else sees this survivor as the Entity (1) or the Watcher (2). Cosmetic only */
+function drawCostume(s,dt,t,host){
+  const want=(s.alive&&!s.inVent&&s!==host)?(s.costume||0):0;
+  if(s.cos&&s.cos.kind!==want){ s.cos.mesh.visible=false; }
+  if(!want) return;
+  if(!s.cos||s.cos.kind!==want){ s.cosMeshes=s.cosMeshes||{};
+    let c=s.cosMeshes[want];
+    if(!c){ if(want===1){ const mesh=makeEntityMesh(); c={kind:1,mesh,agent:{mesh,walkPhase:0,vel:0,moving:false,crouching:false,frozen:false,state:'patrol',atk:null,burstT:0,cooldown:0,lean:0,pos:s.pos,yaw:s.yaw}}; }
+      else { const mesh=makeWatcherMesh(); c={kind:2,mesh}; }
+      c.kind=want; G.scene.add(c.mesh); s.cosMeshes[want]=c; }
+    s.cos=c; }
+  const c=s.cos; s.mesh.visible=false; c.mesh.visible=true; c.mesh.position.set(s.pos.x,0,s.pos.z);
+  if(c.kind===1){ const a=c.agent; a.pos=s.pos; a.yaw=s.yaw; a.crouching=!!s.crouching; a.vel=(s.moving?speedOf(s.mode):0); a.moving=!!s.moving; c.mesh.rotation.set(0,s.yaw,0); animateEntity(a,dt,t); }
+  else { c.mesh.rotation.y=s.yaw; const u=c.mesh.userData; if(!u.poseAt||Math.hypot(s.pos.x-u.poseAt.x,s.pos.z-u.poseAt.z)>0.6){ u.poseAt={x:s.pos.x,z:s.pos.z}; watcherPose(c.mesh,'random'); } }
+}
 function drawWatcher(dt,host){
   const w=G.watcher; if(!w||!w.mesh) return; const mesh=w.mesh, u=mesh.userData, gone=w.state==='gone';
   if(G.net){ const k=1-Math.exp(-14*dt), far=Math.hypot(w.pos.x-w.draw.x,w.pos.z-w.draw.z)>3; w.draw.x=far?w.pos.x:w.draw.x+(w.pos.x-w.draw.x)*k; w.draw.z=far?w.pos.z:w.draw.z+(w.pos.z-w.draw.z)*k; }
@@ -1785,6 +1804,7 @@ function draw(dt){
   for(const s of G.survivors){ if(!s.alive) continue; s.mesh.visible=s!==host&&!s.inVent;   // hiders are inside the wall, not standing in front of it
     s.mesh.position.set(s.pos.x,0,s.pos.z); s.mesh.rotation.order='YXZ'; s.mesh.rotation.y=s.yaw; if(s.mesh.visible) animateSuit(s,dt,t);
     const fk=s.downT>0&&!s.pinWall?1:0, u=s.mesh.userData; u.fall=(u.fall||0)+(fk-(u.fall||0))*(1-Math.exp(-(fk?16:5)*dt)); s.mesh.rotation.x=u.fall*1.35; }   // shoved: topples over
+  for(const s of G.survivors) drawCostume(s,dt,t,host);
   const mm=m.mesh; mm.visible=!m.absent; mm.position.set(m.pos.x,0,m.pos.z); mm.rotation.set(0,m.yaw,0);
   const revealing=m.revealT>0, showFake=m.disguised||(revealing&&Math.random()<m.revealT/CONFIG.revealTime);
   if(G.mimicMesh){ const fa=G.mimicAgent; G.mimicMesh.visible=showFake&&host!==m; G.mimicMesh.position.set(m.pos.x+(revealing?(Math.random()-0.5)*0.15:0),0,m.pos.z); G.mimicMesh.rotation.y=m.yaw;
@@ -1836,6 +1856,7 @@ window.__game={generateMap,bfs,neighbors,CONFIG,get G(){return G;}};
 if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Object.defineProperties(window,{
   $:{get:()=>$,configurable:true},
   ADMIN:{get:()=>ADMIN, set:v=>{ADMIN=v;},configurable:true},
+  ADMIN_TYPED:{get:()=>ADMIN_TYPED, set:v=>{ADMIN_TYPED=v;},configurable:true},
   ANOMALIES:{get:()=>ANOMALIES,configurable:true},
   BASE_CONFIG:{get:()=>BASE_CONFIG,configurable:true},
   BOT_NAMES:{get:()=>BOT_NAMES,configurable:true},
@@ -1944,6 +1965,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   draw:{get:()=>draw,configurable:true},
   drawBreaker:{get:()=>drawBreaker,configurable:true},
   drawCampMarks:{get:()=>drawCampMarks,configurable:true},
+  drawCostume:{get:()=>drawCostume,configurable:true},
   drawFlashlights:{get:()=>drawFlashlights,configurable:true},
   drawVentFX:{get:()=>drawVentFX,configurable:true},
   drawWatcher:{get:()=>drawWatcher,configurable:true},
