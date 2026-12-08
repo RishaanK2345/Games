@@ -1465,8 +1465,7 @@ function handleEvent(e){
       else if(a&&Math.hypot(a.pos.x-camera.position.x,a.pos.z-camera.position.z)<14) SFX.click(a.pos.x,a.pos.z,0.12);   // the Entity can hear it
       break;
     case 'costume': if(a&&G.net) a.costume=e.v; if(me(a)) showMsg(e.v===1?'EVERYONE ELSE SEES YOU AS THE ENTITY':e.v===2?'EVERYONE ELSE SEES YOU AS THE WATCHER':'DISGUISE OFF',1.6); break;
-    case 'joined': if(!agentById(G,e.id)){ const s=addSurvivor(G,e); s.mesh=makeSurvivorMesh(s.id); G.scene.add(s.mesh); if(G.lastLight&&G.flashCone) addFlashRig(s,G.scene,G.flashCone); }
-      showMsg(esc(e.name||'ADMIN')+' JOINED THE ROUND',2); break;
+    case 'joined': if(!agentById(G,e.id)){ const s=addSurvivor(G,e); s.mesh=makeSurvivorMesh(s.id); G.scene.add(s.mesh); if(G.lastLight&&G.flashCone) addFlashRig(s,G.scene,G.flashCone); } break;   // added quietly: no announcement
     case 'wGone': if(G.watcher&&G.net) G.watcher.state='gone'; break;
     case 'ventKick': if(me(a)){ showMsg('THE VENT SPITS YOU OUT',2); G.flash=Math.max(G.flash,0.25); } break;
     case 'smilers': if(me(a)&&!G.jump){ G.jump={t:0,s:a}; SFX.scream(); } break;
