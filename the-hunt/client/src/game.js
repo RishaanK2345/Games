@@ -14,7 +14,7 @@ import { ANOMALIES, pickAnomaly, anomalySetting } from '../../shared/anomalies.j
 import { updateLastLight, lastLightFrac, mimicLight, createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
 import * as SIM from '../../shared/sim.js';
 import { BOT_NAMES, botNames as rosterBotNames, cleanName, GAME_VERSION } from '../../shared/roster.js';
-import { SERVER_URL, joinRoom } from './net.js';
+import { SERVER_URL, joinRoom, wakeServer, isNetworkError } from './net.js';
 import './style.css';
 
 // three r128 addons live on one namespace, like the old <script> build
@@ -906,6 +906,7 @@ function animateEntityViewArms(vm,m,dt,t){
 let G=null; const keys={}; let locked=false, noLock=false, dragging=false;
 
 const SET={net:SERVER_URL?'online':'offline',role:'random',size:16,seed:'',gfx:'high',anomaly:'random'};
+wakeServer();   // start waking the (free, sleepy) server while they're still on the menu
 
 
 const $=id=>document.getElementById(id);
@@ -1031,7 +1032,8 @@ $('menuBtn').addEventListener('click',leaveGame);
    ONLINE: room lobby + round sync (the server runs the round)
    ===================================================================== */
 let NET=null;   // {room, me}
-function netLeave(){ if(NET){ const r=NET.room; NET=null; try{ r.leave(); }catch(e){} } }
+let JOIN_TOK=0;
+function netLeave(){ JOIN_TOK++; if(NET){ const r=NET.room; NET=null; try{ r.leave(); }catch(e){} } }
 function initModeButtons(){
   const on=$('modeOnline'); on.disabled=!SERVER_URL; on.title=SERVER_URL?'':'No game server is set up for this site yet';
   document.querySelectorAll('.opt[data-g="net"]').forEach(b=>b.classList.toggle('on',b.dataset.v===SET.net));
@@ -1042,11 +1044,16 @@ async function openOnlineLobby(code){
   PANELS.forEach(x=>$(x).classList.add('hidden')); $('end').classList.add('hidden'); $('lobby').classList.remove('hidden');
   $('lbRoom').textContent=code; $('lbInfo').innerHTML=''; $('lbList').innerHTML=''; $('lbEntLine').textContent=''; $('lbStatus').textContent='Connecting to the server…';
   LOBBY=null; SFX.init();
-  let room;
-  try{ room=await joinRoom(code,{name:playerName(),v:GAME_VERSION,size:SET.size,anomalies:anomalySetting(SET.anomaly)}); }
-  catch(e){ const msg=String(e&&e.message||e);
+  let room; const tok=++JOIN_TOK, t0=performance.now();
+  for(;;){   // the free server sleeps when idle: keep retrying while it wakes up instead of failing straight away
+    try{ room=await joinRoom(code,{name:playerName(),v:GAME_VERSION,size:SET.size,anomalies:anomalySetting(SET.anomaly)}); break; }
+    catch(e){ if(tok!==JOIN_TOK) return;   // they backed out meanwhile
+      const waited=(performance.now()-t0)/1000;
+      if(isNetworkError(e)&&waited<90){ wakeServer(); $('lbStatus').textContent=`Waking up the server… ${Math.round(waited)}s (it sleeps when nobody's playing, this can take up to a minute)`; await new Promise(r=>setTimeout(r,3000)); if(tok!==JOIN_TOK) return; continue; }
+      room=null; var joinErr=e; break; } }
+  if(!room){ const e=joinErr, msg=String(e&&e.message||e);
     $('lobby').classList.add('hidden'); $('menu').classList.remove('hidden');
-    $('menuNote').textContent=/VERSION/.test(msg)?'The game was updated. Refresh the page to get the new version.':'Could not join room '+code+': '+msg.replace(/^.*?:\s*/,'');
+    $('menuNote').textContent=/VERSION/.test(msg)?'The game was updated. Refresh the page to get the new version.':isNetworkError(e)?'Could not reach the game server. Check your internet (some school networks block it) and try again.':'Could not join room '+code+': '+msg.replace(/^.*?:\s*/,'');
     return; }
   NET={room,me:room.sessionId};
   room.onMessage('lobby',L=>{ if(!NET||NET.room!==room) return;
@@ -1808,6 +1815,10 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   BOT_NAMES:{get:()=>BOT_NAMES,configurable:true},
   BOXES:{get:()=>BOXES,configurable:true},
   CONFIG:{get:()=>CONFIG,configurable:true},
+  CR_ARM:{get:()=>CR_ARM, set:v=>{CR_ARM=v;},configurable:true},
+  CR_FO:{get:()=>CR_FO, set:v=>{CR_FO=v;},configurable:true},
+  CR_NECK:{get:()=>CR_NECK, set:v=>{CR_NECK=v;},configurable:true},
+  CR_SPINE:{get:()=>CR_SPINE, set:v=>{CR_SPINE=v;},configurable:true},
   CopyShader:{get:()=>CopyShader,configurable:true},
   ENTITY_ID:{get:()=>ENTITY_ID,configurable:true},
   EffectComposer:{get:()=>EffectComposer,configurable:true},
@@ -1824,6 +1835,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   HEMI_RSKY:{get:()=>HEMI_RSKY,configurable:true},
   HEMI_SKY:{get:()=>HEMI_SKY,configurable:true},
   HI:{get:()=>HI,configurable:true},
+  JOIN_TOK:{get:()=>JOIN_TOK, set:v=>{JOIN_TOK=v;},configurable:true},
   LIGHT_RED:{get:()=>LIGHT_RED,configurable:true},
   LIGHT_WARM:{get:()=>LIGHT_WARM,configurable:true},
   LOBBY:{get:()=>LOBBY, set:v=>{LOBBY=v;},configurable:true},
@@ -1920,6 +1932,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   hashSeed:{get:()=>hashSeed,configurable:true},
   initModeButtons:{get:()=>initModeButtons,configurable:true},
   isDark:{get:()=>isDark,configurable:true},
+  isNetworkError:{get:()=>isNetworkError,configurable:true},
   isWet:{get:()=>isWet,configurable:true},
   joinRoom:{get:()=>joinRoom,configurable:true},
   keys:{get:()=>keys,configurable:true},
@@ -2032,6 +2045,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   ventLimits:{get:()=>ventLimits,configurable:true},
   ventSideOK:{get:()=>ventSideOK,configurable:true},
   viewTime:{get:()=>viewTime,configurable:true},
+  wakeServer:{get:()=>wakeServer,configurable:true},
   watcherPose:{get:()=>watcherPose,configurable:true},
   catchSurvivor:{get:()=>(...a)=>{ bindRound(G); const r=SIM.DEBUG.catchSurvivor(...a); drainEvents(); return r; },configurable:true},
   toggleMimic:{get:()=>(...a)=>{ bindRound(G); const r=SIM.DEBUG.toggleMimic(...a); drainEvents(); return r; },configurable:true},

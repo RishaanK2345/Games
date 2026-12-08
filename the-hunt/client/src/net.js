@@ -11,6 +11,15 @@ export const SERVER_URL = q.get('server') || import.meta.env.VITE_SERVER_URL ||
 
 let client = null;
 
+/** Free hosting puts the server to sleep when nobody's playing; any request wakes it (~30-60 s).
+    Poke it as soon as the page opens so it's awake by the time someone joins. */
+export function wakeServer() {
+  if (!SERVER_URL) return;
+  try { fetch(SERVER_URL.replace(/^ws/, 'http'), { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (e) { /* ignore */ }
+}
+/** true for "couldn't reach the server" errors (asleep / waking / network), as opposed to e.g. an old game version */
+export const isNetworkError = e => /fetch|network|load failed|ECONN|timed? ?out|50[234]|socket|offline/i.test(String(e && e.message || e));
+
 /** join the room with this code, or create it if nobody has */
 export async function joinRoom(code, opts) {
   if (!SERVER_URL) throw new Error('No game server is set up for this site yet.');
