@@ -39,6 +39,12 @@
 </div>
 <div id="anomaly" class="hidden"><div id="anTitle"></div><div id="anDesc"></div></div>
 
+<div id="browsePanel" class="panel hidden">
+  <div class="apTitle" style="letter-spacing:4px">PUBLIC GAMES</div>
+  <div id="browseNote" class="note"></div>
+  <div id="browseList"></div>
+  <button class="opt" id="browseClose" style="margin-top:12px">Back</button>
+</div>
 <div id="adminPanel" class="panel hidden">
   <div class="apTitle" style="letter-spacing:4px">ADMIN</div>
   <div id="adminLogin"><input id="adminKey" maxlength="12" autocomplete="off" spellcheck="false" placeholder="admin key" style="text-transform:uppercase;letter-spacing:3px;width:160px;text-align:center"> <button class="opt" id="adminGo">Unlock</button></div>
@@ -71,6 +77,7 @@
     </div>
     <div id="menuNote" class="menuNote"></div>
     <button class="go" id="startBtn">ENTER ROOM</button>
+    <button class="go alt" id="browseBtn" style="margin-top:6px">BROWSE PUBLIC GAMES</button>
     <div class="btnrow">
       <button class="go alt" id="viewBtn">MODELS</button>
       <button class="go alt" data-open="settingsPanel">SETTINGS</button>
@@ -96,7 +103,10 @@
   <div class="lbEnt"><div id="lbEntLine"></div>
     <div id="lbEntCtl"><label style="opacity:.7;margin-right:8px">Host: choose the Entity</label><select id="entityPick" class="pick"></select></div>
   </div>
-  <div class="row" style="margin-top:12px;justify-content:center"><label style="width:auto;margin-right:10px">AI players</label>
+  <div class="row" id="visRow" style="margin-top:12px;justify-content:center"><label style="width:auto;margin-right:10px">Lobby</label>
+    <button class="opt" id="visPriv" title="Only people with the room code can join">Private</button><button class="opt" id="visPub" title="Listed in Browse public games for anyone to join">Public</button>
+  </div>
+  <div class="row" style="margin-top:6px;justify-content:center"><label style="width:auto;margin-right:10px">AI players</label>
     <button class="opt" id="botsOn">On</button><button class="opt" id="botsOff">Off</button>
   </div>
   <div class="row" style="margin-top:6px;justify-content:center"><label style="width:auto;margin-right:10px">Anomalies</label>

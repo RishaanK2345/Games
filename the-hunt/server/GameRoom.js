@@ -24,7 +24,7 @@ export class GameRoom extends Room {
     this.watchers = [];       // [{sid, name}] admins watching (joined mid-round, or the lobby was full)
     this.mids = [];           // survivors added mid-round (admins who jumped in): [{id,name,pid,admin,pos,yaw}]
     this.kicked = new Map();  // name -> when the host kicked them (they can't rejoin for a minute)
-    this.settings = { size: [16, 20].includes(+o.size) ? +o.size : 16, anomalies: anomalySetting(o.anomalies), bots: true, entity: 'random' };
+    this.settings = { size: [16, 20].includes(+o.size) ? +o.size : 16, anomalies: anomalySetting(o.anomalies), bots: true, entity: 'random', public: false };   // private by default: you need the code
     this.countdown = -1; this.W = null; this.snapT = 0; this.round = 0; this.lastEntity = null;
 
     const host = c => this.humans.find(h => h.sid === c.sessionId && h.host);
@@ -35,6 +35,7 @@ export class GameRoom extends Room {
     this.onMessage('bots', (c, on) => { if (!host(c) || this.phase !== 'lobby') return;
       this.settings.bots = !!on; if (!this.settings.bots && String(this.settings.entity).startsWith('bot:')) this.settings.entity = 'random';
       this.unreadyAll(); this.sendLobby(); });
+    this.onMessage('visibility', (c, pub) => { if (!host(c) || this.phase !== 'lobby') return; this.settings.public = !!pub; this.sendLobby(); });
     this.onMessage('kick', (c, sid) => {   // the host can remove a player from the lobby (not once a round has started)
       if (!host(c) || this.phase !== 'lobby' || sid === c.sessionId) return;
       const t = this.clients.find(x => x.sessionId === sid); if (!t || (t.userData && t.userData.admin)) return;   // the admin can't be kicked
@@ -110,7 +111,7 @@ export class GameRoom extends Room {
   unreadyAll() { for (const h of this.humans) h.ready = false; this.countdown = -1; }
   sendLobby() {
     const players = this.slots(), e = players.findIndex(q => q.key === this.settings.entity);
-    this.broadcast('lobby', { code: this.code, size: this.settings.size, anomalies: this.settings.anomalies, bots: this.settings.bots,
+    this.broadcast('lobby', { code: this.code, public: this.settings.public, size: this.settings.size, anomalies: this.settings.anomalies, bots: this.settings.bots,
       entity: e, countdown: this.countdown < 0 ? -1 : Math.ceil(this.countdown), players, watchers: this.watchers.map(w => w.sid) });
   }
   startRound() {

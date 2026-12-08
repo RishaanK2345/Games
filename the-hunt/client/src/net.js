@@ -20,13 +20,19 @@ export function wakeServer() {
 /** true for "couldn't reach the server" errors (asleep / waking / network), as opposed to e.g. an old game version */
 export const isNetworkError = e => /fetch|network|load failed|ECONN|timed? ?out|50[234]|socket|offline/i.test(String(e && e.message || e));
 
-/** join the room with this code, or create it if nobody has */
+/** the public game list */
+export async function joinBrowse() {
+  if (!SERVER_URL) throw new Error('No game server is set up for this site yet.');
+  client = client || new Client(SERVER_URL);
+  return client.joinOrCreate('browse', {});
+}
 /** the admin's live list of games (needs the current admin key) */
 export async function joinAdmin(key) {
   if (!SERVER_URL) throw new Error('No game server is set up for this site yet.');
   client = client || new Client(SERVER_URL);
   return client.joinOrCreate('admin', { key });
 }
+/** join the room with this code, or create it if nobody has */
 export async function joinRoom(code, opts) {
   if (!SERVER_URL) throw new Error('No game server is set up for this site yet.');
   client = client || new Client(SERVER_URL);

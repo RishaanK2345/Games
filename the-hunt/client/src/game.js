@@ -14,7 +14,7 @@ import { ANOMALIES, pickAnomaly, anomalySetting } from '../../shared/anomalies.j
 import { addSurvivor, updateLastLight, lastLightFrac, mimicLight, createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
 import * as SIM from '../../shared/sim.js';
 import { BOT_NAMES, botNames as rosterBotNames, cleanName, GAME_VERSION } from '../../shared/roster.js';
-import { SERVER_URL, joinRoom, joinAdmin, wakeServer, isNetworkError } from './net.js';
+import { SERVER_URL, joinRoom, joinAdmin, joinBrowse, wakeServer, isNetworkError } from './net.js';
 import './style.css';
 
 // three r128 addons live on one namespace, like the old <script> build
@@ -1026,7 +1026,7 @@ addEventListener('keydown',e=>{ if(G&&G.menuOpen&&!G.over){ if(e.code==='Escape'
   if((e.code==='Digit3'||e.code==='Digit4')&&!e.repeat&&G&&!G.paused&&!G.over&&G.net&&G.player.admin&&!G.player.isMonster&&G.player.alive) pushAction({a:'costume',v:e.code==='Digit3'?1:2}); if(e.code==='KeyF'&&!e.repeat&&G&&!G.over&&!G.paused&&!G.player.isMonster&&G.player.alive) pushAction({a:'push'}); if(G&&!G.paused&&G.player.isMonster&&!e.repeat){ if(G.monster.frozen){ if(e.code==='Digit1') chooseAbility(G.monster,'dash'); if(e.code==='Digit2') chooseAbility(G.monster,'mimic'); } else { if(e.code==='Digit1') G.attackReq='bite'; if(e.code==='Digit2'){ if(mimicLight(G.monster)){ if(G.monster.disguised) toggleFlash(); else showMsg('FLASHLIGHT: ONLY WHILE DISGUISED',1.4); } else G.attackReq='swipe'; } } } if(e.code==='Space'&&G&&!G.player.alive) cycleSpectate(); if(e.code==='Escape'&&G&&noLock&&!G.over){ if(G.menuOpen) resumeGame(); else pauseGame(); } });
 addEventListener('keyup',e=>{ keys[e.code]=false; });
 addEventListener('blur',()=>{ for(const k in keys) keys[k]=false; });
-document.querySelectorAll('.opt[data-g]').forEach(b=>b.addEventListener('click',()=>{ document.querySelectorAll(`.opt[data-g="${b.dataset.g}"]`).forEach(o=>o.classList.remove('on')); b.classList.add('on'); SET[b.dataset.g]=(b.dataset.g==='time'||b.dataset.g==='size')?+b.dataset.v:b.dataset.v; }));
+document.querySelectorAll('.opt[data-g]').forEach(b=>b.addEventListener('click',()=>{ if(b.dataset.g==='net') setTimeout(initModeButtons,0); document.querySelectorAll(`.opt[data-g="${b.dataset.g}"]`).forEach(o=>o.classList.remove('on')); b.classList.add('on'); SET[b.dataset.g]=(b.dataset.g==='time'||b.dataset.g==='size')?+b.dataset.v:b.dataset.v; }));
 $('seedIn').addEventListener('input',e=>{ const v=e.target.value.replace(/\D/g,'').slice(0,9); if(v!==e.target.value) e.target.value=v; });   // numbers only
 $('startBtn').addEventListener('click',()=>{ const s=$('seedIn').value.replace(/\D/g,'')||randomSeed(); $('menuNote').textContent=''; if(SET.net==='online') openOnlineLobby(s); else openLobby(s); });
 // 'Play again' goes back to the room code (the round seed has a -2, -3... suffix)
@@ -1039,6 +1039,25 @@ $('menuBtn').addEventListener('click',leaveGame);
    ===================================================================== */
 let NET=null;   // {room, me}
 let JOIN_TOK=0;
+/* ---------- public game list ---------- */
+let BROWSE=null;
+async function openBrowse(){
+  PANELS.forEach(x=>$(x).classList.add('hidden')); $('browsePanel').classList.remove('hidden'); $('browseList').innerHTML=''; $('browseNote').textContent='Loading public games…';
+  const tok=++JOIN_TOK, t0=performance.now(); let room;
+  for(;;){ try{ room=await joinBrowse(); break; }
+    catch(e){ if(tok!==JOIN_TOK||$('browsePanel').classList.contains('hidden')) return;
+      if(isNetworkError(e)&&performance.now()-t0<90000){ wakeServer(); $('browseNote').textContent='Waking up the server… (it sleeps when nobody\'s playing)'; await new Promise(r=>setTimeout(r,3000)); continue; }
+      $('browseNote').textContent='Could not load the list. Check your internet and try again.'; return; } }
+  if($('browsePanel').classList.contains('hidden')){ try{ room.leave(); }catch(e){} return; }
+  BROWSE=room; $('browseNote').textContent='Public games (updates every 2s)';
+  room.onMessage('games',list=>{ if(BROWSE!==room) return;
+    $('browseList').innerHTML=list.length?list.map(g=>{ const open=g.phase==='lobby'&&g.players<6;
+      return `<div class="ag"><div><b>${esc(g.code)}</b> · ${esc(g.host)}'s game · ${g.players}/6 · ${({16:'medium',20:'large'})[g.size]||'medium'} map<div class="who">${g.phase==='playing'?'in a round'+(g.timeLeft!=null?' ('+Math.floor(g.timeLeft/60)+':'+String(g.timeLeft%60).padStart(2,'0')+' left)':''):g.players>=6?'full':'in the lobby'}</div></div><button class="opt" data-pub="${esc(g.code)}"${open?'':' disabled'}>Join</button></div>`; }).join(''):'<div class="none">No public games right now. Make one: enter a room, then set the lobby to Public.</div>';
+    $('browseList').querySelectorAll('[data-pub]').forEach(b=>b.addEventListener('click',()=>{ const code=b.dataset.pub; closeBrowse(true); openOnlineLobby(code); })); });
+}
+function closeBrowse(silent){ JOIN_TOK++; if(BROWSE){ try{ BROWSE.leave(); }catch(e){} BROWSE=null; } $('browsePanel').classList.add('hidden'); if(!silent) $('menu').classList.remove('hidden'); }
+$('browseBtn').addEventListener('click',()=>{ if(SET.net==='online') openBrowse(); });
+$('browseClose').addEventListener('click',()=>closeBrowse(false));
 /* ---------- ADMIN (hidden: type "admin" on the menu) ---------- */
 let ADMIN=null;   // {room, key}
 function adminKeyStored(){ try{ return sessionStorage.getItem('huntAdmin')||''; }catch(e){ return ''; } }
@@ -1065,6 +1084,7 @@ function netLeave(){ JOIN_TOK++; if(NET){ const r=NET.room; NET=null; try{ r.lea
 function initModeButtons(){
   const on=$('modeOnline'); on.disabled=!SERVER_URL; on.title=SERVER_URL?'':'No game server is set up for this site yet';
   document.querySelectorAll('.opt[data-g="net"]').forEach(b=>b.classList.toggle('on',b.dataset.v===SET.net));
+  $('browseBtn').classList.toggle('hidden',SET.net!=='online');   // public games only exist online
 }
 async function openOnlineLobby(code,adminKey,mid){
   if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
@@ -1087,7 +1107,7 @@ async function openOnlineLobby(code,adminKey,mid){
   room.onMessage('lobby',L=>{ if(!NET||NET.room!==room) return;
     const players=L.players.map(q=>({...q,joined:true,you:q.key===NET.me}));
     while(players.length<6) players.push({joined:false});
-    LOBBY={online:true,seed:L.code,size:L.size,anomalies:L.anomalies,bots:L.bots,entity:L.entity,countdown:L.countdown,players,watching:(L.watchers||[]).includes(NET.me)};
+    LOBBY={online:true,public:!!L.public,seed:L.code,size:L.size,anomalies:L.anomalies,bots:L.bots,entity:L.entity,countdown:L.countdown,players,watching:(L.watchers||[]).includes(NET.me)};
     renderLobby(); if(LOBBY.watching) $('lbStatus').textContent='ADMIN: the lobby is full, you\'re watching. You\'ll get a slot when one opens.'; });
   room.onMessage('start',opts=>{ if(!NET||NET.room!==room) return; clearInterval(lobbyTimer); beginRound(opts,NET.me,NET); });
   room.onMessage('s',S=>{ if(G&&G.net===NET) applySnapshot(S); });
@@ -1202,8 +1222,9 @@ function lobbyTick(dt){
 }
 function renderLobby(){
   const L=LOBBY; if(!L) return; const meHost=!!(L.online&&(L.players.find(q=>q.you)||{}).host);
-  { const sz=L.online?L.size:SET.size; $('lbInfo').innerHTML=`${({16:'Medium',20:'Large'})[sz]||'Medium'} map · ${fmt(ROUND_TIME[sz])}<br>Anomalies: ${L.anomalies===false?'off':L.anomalies===true?'random':esc((ANOMALIES.find(a=>a.id===L.anomalies)||{}).name||'random')}`+(L.online?'<br>Online room':''); }
+  { const sz=L.online?L.size:SET.size; $('lbInfo').innerHTML=`${({16:'Medium',20:'Large'})[sz]||'Medium'} map · ${fmt(ROUND_TIME[sz])}<br>Anomalies: ${L.anomalies===false?'off':L.anomalies===true?'random':esc((ANOMALIES.find(a=>a.id===L.anomalies)||{}).name||'random')}`+(L.online?'<br>Online · '+(L.public?'public':'private'):''); }
   $('botsOn').classList.toggle('on',L.bots); $('botsOff').classList.toggle('on',!L.bots);
+  $('visRow').classList.toggle('hidden',!L.online); $('visPub').classList.toggle('on',!!L.public); $('visPriv').classList.toggle('on',!L.public); $('visPub').disabled=$('visPriv').disabled=!meHost;
   $('lbList').innerHTML=L.players.map((q,i)=>(!q.joined||(q.bot&&!L.bots))?`<div class="lbRow empty"><span class="slot">${i+1}</span><span class="n">${L.bots?'waiting for player…':'empty slot'}</span></div>`
     :`<div class="lbRow${q.ready?' ready':''}${q.you?' you':''}"><span class="slot">${i+1}</span><span class="n">${q.name.replace(/[<>&]/g,'')}</span>${i===L.entity?'<span class="tag ent">ENTITY</span>':''}${q.host?'<span class="tag">HOST</span>':''}${meHost&&!q.you&&!q.bot&&!q.admin&&q.key?`<button class="kick" data-kick="${esc(q.key)}" title="Kick from the room">KICK</button>`:''}${q.you?'<span class="tag">YOU</span>':q.bot?'<span class="tag">BOT</span>':''}<span class="st">${q.ready?'✓ READY':'not ready'}</span></div>`).join('');
   $('lbList').querySelectorAll('[data-kick]').forEach(b=>b.addEventListener('click',()=>{ if(NET) NET.room.send('kick',b.dataset.kick); }));
@@ -1242,6 +1263,7 @@ function setAnomalies(v){   // false = off, true = random, or an anomaly id
 $('anomOn').addEventListener('click',()=>setAnomalies(true)); $('anomOff').addEventListener('click',()=>setAnomalies(false));
 $('anomPick').addEventListener('change',e=>{ if(e.target.value) setAnomalies(e.target.value); });
 function setBots(on){ if(!LOBBY||!(LOBBY.players.find(q=>q.you)||{}).host) return; if(LOBBY.online){ NET.room.send('bots',on); return; } LOBBY.bots=on; if(!on&&LOBBY.entity>=0&&LOBBY.players[LOBBY.entity].bot) LOBBY.entity=-1; PREF.bots=on; saveSettings(); if(on){ LOBBY.players.forEach(q=>{ if(q.bot){ q.joined=false; q.ready=false; q.joinAt=LOBBY.t+0.3+Math.random()*1.2; q.readyAt=q.joinAt+0.8+Math.random()*1.8; } }); } renderLobby(); }
+$('visPub').addEventListener('click',()=>{ if(LOBBY&&LOBBY.online&&NET) NET.room.send('visibility',true); }); $('visPriv').addEventListener('click',()=>{ if(LOBBY&&LOBBY.online&&NET) NET.room.send('visibility',false); });
 $('botsOn').addEventListener('click',()=>setBots(true)); $('botsOff').addEventListener('click',()=>setBots(false));
 $('readyBtn').addEventListener('click',()=>{ if(!LOBBY) return; const you=LOBBY.players.find(q=>q.you); if(LOBBY.online){ if(you) NET.room.send('ready',!you.ready); return; } you.ready=!you.ready; renderLobby(); });
 $('lobbyLeave').addEventListener('click',()=>{ clearInterval(lobbyTimer); netLeave(); LOBBY=null; $('lobby').classList.add('hidden'); $('menu').classList.remove('hidden'); });
@@ -1864,6 +1886,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   BASE_CONFIG:{get:()=>BASE_CONFIG,configurable:true},
   BOT_NAMES:{get:()=>BOT_NAMES,configurable:true},
   BOXES:{get:()=>BOXES,configurable:true},
+  BROWSE:{get:()=>BROWSE, set:v=>{BROWSE=v;},configurable:true},
   CONFIG:{get:()=>CONFIG,configurable:true},
   CR_ARM:{get:()=>CR_ARM, set:v=>{CR_ARM=v;},configurable:true},
   CR_FO:{get:()=>CR_FO, set:v=>{CR_FO=v;},configurable:true},
@@ -1959,6 +1982,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   clamp:{get:()=>clamp,configurable:true},
   cleanName:{get:()=>cleanName,configurable:true},
   closeAdminPanel:{get:()=>closeAdminPanel,configurable:true},
+  closeBrowse:{get:()=>closeBrowse,configurable:true},
   closeViewer:{get:()=>closeViewer,configurable:true},
   collide:{get:()=>collide,configurable:true},
   composer:{get:()=>composer, set:v=>{composer=v;},configurable:true},
@@ -1990,6 +2014,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   isNetworkError:{get:()=>isNetworkError,configurable:true},
   isWet:{get:()=>isWet,configurable:true},
   joinAdmin:{get:()=>joinAdmin,configurable:true},
+  joinBrowse:{get:()=>joinBrowse,configurable:true},
   joinRoom:{get:()=>joinRoom,configurable:true},
   keys:{get:()=>keys,configurable:true},
   last:{get:()=>last, set:v=>{last=v;},configurable:true},
