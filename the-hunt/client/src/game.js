@@ -1054,7 +1054,11 @@ async function adminUnlock(){
 }
 $('adminGo').addEventListener('click',adminUnlock); $('adminKey').addEventListener('keydown',e=>{ if(e.code==='Enter') adminUnlock(); e.stopPropagation(); });
 $('adminClose').addEventListener('click',closeAdminPanel);
-addEventListener('keydown',e=>{ if(e.ctrlKey&&e.shiftKey&&e.code==='KeyK'&&!$('menu').classList.contains('hidden')){ e.preventDefault(); openAdminPanel(); } });
+let ADMIN_TYPED='';   // or just type "admin" on the menu (some browsers keep Ctrl+Shift+K for themselves)
+addEventListener('keydown',e=>{ if($('menu').classList.contains('hidden')) return;
+  if(e.ctrlKey&&e.shiftKey&&e.code==='KeyK'){ e.preventDefault(); openAdminPanel(); return; }
+  if(document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if(e.key&&e.key.length===1){ ADMIN_TYPED=(ADMIN_TYPED+e.key.toLowerCase()).slice(-5); if(ADMIN_TYPED==='admin'){ ADMIN_TYPED=''; openAdminPanel(); } } }, true);
 function netLeave(){ JOIN_TOK++; if(NET){ const r=NET.room; NET=null; try{ r.leave(); }catch(e){} } }
 function initModeButtons(){
   const on=$('modeOnline'); on.disabled=!SERVER_URL; on.title=SERVER_URL?'':'No game server is set up for this site yet';
