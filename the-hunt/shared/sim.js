@@ -597,7 +597,7 @@ export function canSee(m, s) {
 }
 function perceive(m) {
   let seen = null, sd = 1e9, heard = null, hd = 1e9;
-  for (const s of G.survivors) { if (!s.alive || s.inVent) continue; const d = dist2(m.pos, s.pos);
+  for (const s of G.survivors) { if (!s.alive || s.inVent || s.costume) continue; const d = dist2(m.pos, s.pos);   // a costumed admin looks like one of its own: the bot ignores them
     if (d < sd && canSee(m, s)) { seen = s; sd = d; }
     const nr = noiseRadius(s); if (nr >= d && d < hd) { heard = s; hd = d; } }
   if (seen) { if (m.lastSeen) { const dx = seen.pos.x - m.lastSeen.x, dz = seen.pos.z - m.lastSeen.z, d = Math.hypot(dx, dz); if (d > 0.05) m.predDir = { x: dx / d, z: dz / d }; } m.lastSeen = { x: seen.pos.x, z: seen.pos.z }; m.lostHandled = false; }
@@ -605,7 +605,7 @@ function perceive(m) {
   m.sees = false;
   if (m.state === 'chase' && !m.lostHandled && m.lastSeen) { m.lostHandled = true;   // just lost sight: cut them off where they were heading
     if (m.predDir) for (let k = 4; k >= 1; k--) { const px = m.lastSeen.x + m.predDir.x * k, pz = m.lastSeen.z + m.predDir.z * k; if (!pointBlocked(px, pz, 0.4) && los(m.lastSeen.x, m.lastSeen.z, px, pz, 0.3)) { m.goal = { x: px, z: pz }; m.repathT = 0; m.path = []; break; } } }
-  if (!heard) { let cd = 1e9; for (const s of G.survivors) if (s.alive && s.camped) { const d = dist2(m.pos, s.pos); if (d < cd) { cd = d; heard = s; } } }   // a revealed camper counts as a sound
+  if (!heard) { let cd = 1e9; for (const s of G.survivors) if (s.alive && s.camped && !s.costume) { const d = dist2(m.pos, s.pos); if (d < cd) { cd = d; heard = s; } } }   // a revealed camper counts as a sound
   if (heard) { const g = { x: heard.pos.x, z: heard.pos.z }; if (!m.goal || dist2(g, m.goal) > 2.5) { m.goal = g; m.repathT = 0; } if (m.state !== 'chase') m.state = 'investigate'; m.infoT = 0; return; }
   m.infoT += 0.1;
 }
@@ -679,7 +679,7 @@ function updateMimic(m, dt) { if (m.revealT > 0) m.revealT = Math.max(0, m.revea
 function attackTarget(m, type) {
   const range = type === 'bite' ? (m.disguised ? CONFIG.pounceRange : CONFIG.biteRange) : CONFIG.swipeRange, arc = type === 'bite' ? 0.45 : 0.0;   // swipe: a little more forgiving to the sides
   const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw); let best = null, bd = 1e9;
-  for (const s of G.survivors) { if (!s.alive || s.inVent) continue; const d = dist2(m.pos, s.pos); if (d > range) continue;
+  for (const s of G.survivors) { if (!s.alive || s.inVent || (s.costume && !m.human)) continue; const d = dist2(m.pos, s.pos); if (d > range) continue;   // bot Entity leaves costumed admins alone
     const dot = ((s.pos.x - m.pos.x) * fx + (s.pos.z - m.pos.z) * fz) / Math.max(d, 0.01); if (dot < arc && d > 0.7) continue;
     if (!los(m.pos.x, m.pos.z, s.pos.x, s.pos.z)) continue; if (d < bd) { bd = d; best = s; } }
   return best;
@@ -763,7 +763,7 @@ function enterVent(s, vent) {
   s.inVent = vent; vent.occupant = s; s.mode = 'idle'; s.moving = false;
   s.pos = { ...vent.front }; s.yaw = vent.yawOut; s.pitch = -0.05;
   emit({ t: 'ventIn', id: s.id, v: vent.id });
-  const m = G.monster; if (m && !m.human && !m.frozen && ((m.sees && m.target === s) || canSee(m, s))) m.ventWatch = vent;
+  const m = G.monster; if (m && !m.human && !m.frozen && !s.costume && ((m.sees && m.target === s) || canSee(m, s))) m.ventWatch = vent;
 }
 function exitVent(s) {
   const vent = s.inVent; if (!vent) return;
