@@ -5,13 +5,14 @@ import { Room } from '@colyseus/core';
 import { createRound, step, snapshot, pickEntity, roundSeed } from '../shared/sim.js';
 import { botNames, cleanName, GAME_VERSION } from '../shared/roster.js';
 import { anomalySetting } from '../shared/anomalies.js';
+import { checkAdmin } from './admin.js';
 
 const TICK = 1 / 30;          // simulation rate (30 times a second)
 const SNAP_EVERY = 0.05;      // positions to clients 20 times a second
-const ACTIVE = new Map();     // room code -> room (one room per code)
+export const ACTIVE = new Map();     // room code -> room (one room per code)
 
 export class GameRoom extends Room {
-  maxClients = 6;
+  maxClients = 7;   // 6 players, plus room for an admin
 
   onCreate(o) {
     const code = String(o.code || '').replace(/\D/g, '').slice(0, 9);
@@ -20,6 +21,7 @@ export class GameRoom extends Room {
     ACTIVE.set(code, this); this.code = code;
     this.phase = 'lobby';
     this.humans = [];         // [{sid, name, ready, host}] in join order
+    this.watchers = [];       // [{sid, name}] admins watching (joined mid-round, or the lobby was full)
     this.settings = { size: [16, 20].includes(+o.size) ? +o.size : 16, anomalies: anomalySetting(o.anomalies), bots: true, entity: 'random' };
     this.countdown = -1; this.W = null; this.snapT = 0; this.round = 0; this.lastEntity = null;
 
@@ -31,7 +33,8 @@ export class GameRoom extends Room {
     this.onMessage('bots', (c, on) => { if (!host(c) || this.phase !== 'lobby') return;
       this.settings.bots = !!on; if (!this.settings.bots && String(this.settings.entity).startsWith('bot:')) this.settings.entity = 'random';
       this.unreadyAll(); this.sendLobby(); });
-    this.onMessage('hello', () => this.sendLobby());   // a client is listening now: (re)send the lobby
+    this.onMessage('hello', c => { this.sendLobby();   // a client is listening now: (re)send the lobby
+      if (this.phase === 'playing' && this.lastOpts && this.watchers.some(w => w.sid === c.sessionId)) { c.send('start', this.lastOpts); c.send('s', snapshot(this.W)); } });   // an admin who joined mid-round starts watching
     this.onMessage('anomalies', (c, v) => { const a = anomalySetting(v); if (!host(c) || this.phase !== 'lobby' || this.settings.anomalies === a) return;
       this.settings.anomalies = a; this.unreadyAll(); this.sendLobby(); });
     // in a round: the latest input per player, and one-off actions (E, attacks, ability)
@@ -41,14 +44,31 @@ export class GameRoom extends Room {
     this.setSimulationInterval(ms => this.tick(ms / 1000), TICK * 1000);
   }
 
+  async onAuth(c, o) {   // an admin key gets you in anywhere; it's checked here so a wrong one never joins
+    if (o && o.admin) { if (!(await checkAdmin(o.admin))) throw new Error('Wrong or expired admin key'); c.userData = { admin: true }; }
+    return true;
+  }
   onJoin(c, o) {
     if ((o && o.v) !== GAME_VERSION) throw new Error('VERSION: the game was updated, refresh the page');
+    const admin = !!(c.userData && c.userData.admin);
+    if (admin) {   // shows up as ADMIN, like any other player
+      if (this.phase === 'lobby' && this.humans.length < 6) this.humans.push({ sid: c.sessionId, name: 'ADMIN', ready: false, host: this.humans.length === 0 });
+      else { this.watchers.push({ sid: c.sessionId, name: 'ADMIN' });
+}
+      this.sendLobby(); return;
+    }
     if (this.phase !== 'lobby') throw new Error('A round is already in progress in this room');
+    if (this.humans.length >= 6) throw new Error('That room is full');
     this.humans.push({ sid: c.sessionId, name: cleanName(o && o.name), ready: false, host: this.humans.length === 0 });
     this.sendLobby();
   }
+  seatWatchers() {   // between rounds, watching admins take any free slot
+    while (this.phase === 'lobby' && this.watchers.length && this.humans.length < 6) { const w = this.watchers.shift();
+      this.humans.push({ sid: w.sid, name: w.name, ready: false, host: this.humans.length === 0 }); }
+  }
 
   onLeave(c) {
+    const wi = this.watchers.findIndex(w => w.sid === c.sessionId); if (wi >= 0) { this.watchers.splice(wi, 1); return; }
     const i = this.humans.findIndex(h => h.sid === c.sessionId); if (i < 0) return;
     const [h] = this.humans.splice(i, 1);
     if (h.host && this.humans.length) this.humans[0].host = true;   // next player in becomes host
@@ -57,7 +77,7 @@ export class GameRoom extends Room {
     const a = this.agentOf(c);
     if (a && this.W && !this.W.over) { a.human = false; a.pid = null; a.input = null; a.actions = []; a.path = []; a.think = 0; a.state = a.isMonster ? 'patrol' : 'wander';
       this.broadcast('ev', [{ t: 'left', id: a.id, name: h.name }]); }
-    this.sendLobby();
+    this.seatWatchers(); this.sendLobby();
   }
 
   onDispose() { if (ACTIVE.get(this.code) === this) ACTIVE.delete(this.code); }
@@ -73,7 +93,7 @@ export class GameRoom extends Room {
   sendLobby() {
     const players = this.slots(), e = players.findIndex(q => q.key === this.settings.entity);
     this.broadcast('lobby', { code: this.code, size: this.settings.size, anomalies: this.settings.anomalies, bots: this.settings.bots,
-      entity: e, countdown: this.countdown < 0 ? -1 : Math.ceil(this.countdown), players });
+      entity: e, countdown: this.countdown < 0 ? -1 : Math.ceil(this.countdown), players, watchers: this.watchers.map(w => w.sid) });
   }
   startRound() {
     const players = this.slots();
@@ -83,7 +103,7 @@ export class GameRoom extends Room {
     const entity = pickEntity(seed, roster.length, chosen, players.findIndex(q => q.key === this.lastEntity));
     this.lastEntity = players[entity] ? players[entity].key : null;
     const opts = { seed, size: this.settings.size, anomalies: this.settings.anomalies, roster, entity };
-    this.W = createRound(opts); this.W.lagComp = true; this.phase = 'playing'; this.countdown = -1; this.snapT = 0;
+    this.W = createRound(opts); this.W.lagComp = true; this.phase = 'playing'; this.countdown = -1; this.snapT = 0; this.lastOpts = opts;
     this.broadcast('start', opts);   // every client builds the identical round from these options
   }
   agentOf(c) { if (!this.W || this.phase !== 'playing') return null; const W = this.W; return [W.monster, ...W.survivors].find(a => a.pid === c.sessionId) || null; }
@@ -104,7 +124,7 @@ export class GameRoom extends Room {
     for (const a of [W.monster, ...W.survivors]) if (a.human && a.corrected) {   // moved too fast or through a wall: put them back
       a.corrected = false; const c = this.clients.find(c => c.sessionId === a.pid); if (c) c.send('fix', { x: a.pos.x, z: a.pos.z }); }
     this.snapT -= TICK; if (this.snapT <= 0) { this.snapT = SNAP_EVERY; this.broadcast('s', snapshot(W)); }
-    if (W.over) { this.broadcast('s', snapshot(W)); this.phase = 'lobby'; this.W = null; this.unreadyAll(); this.sendLobby(); }
+    if (W.over) { this.broadcast('s', snapshot(W)); this.phase = 'lobby'; this.W = null; this.unreadyAll(); this.seatWatchers(); this.sendLobby(); }
   }
 }
 

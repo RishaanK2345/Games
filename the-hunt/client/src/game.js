@@ -14,7 +14,7 @@ import { ANOMALIES, pickAnomaly, anomalySetting } from '../../shared/anomalies.j
 import { updateLastLight, lastLightFrac, mimicLight, createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
 import * as SIM from '../../shared/sim.js';
 import { BOT_NAMES, botNames as rosterBotNames, cleanName, GAME_VERSION } from '../../shared/roster.js';
-import { SERVER_URL, joinRoom, wakeServer, isNetworkError } from './net.js';
+import { SERVER_URL, joinRoom, joinAdmin, wakeServer, isNetworkError } from './net.js';
 import './style.css';
 
 // three r128 addons live on one namespace, like the old <script> build
@@ -937,7 +937,9 @@ function beginRound(opts,myPid,net){
   if(W.breaker){ W.breaker.mesh=makeBreakerMesh(W.breaker); world.scene.add(W.breaker.mesh); }
   if(W.watcher){ W.watcher.mesh=makeWatcherMesh(); world.scene.add(W.watcher.mesh); W.watcher.draw={x:W.watcher.pos.x,z:W.watcher.pos.z}; }
   for(const v of W.vents){ v.open=0; v.openT=0; v.mesh=makeVentMesh(); v.mesh.position.set(v.px+v.nx*(T/2+0.012),0,v.pz+v.nz*(T/2+0.012)); v.mesh.rotation.y=Math.atan2(v.nx,v.nz); world.scene.add(v.mesh); }
-  const player=[monster,...W.survivors].find(a=>a.pid===myPid)||W.survivors[0]||monster;
+  let player=[monster,...W.survivors].find(a=>a.pid===myPid);
+  if(!player&&net){ const s0=W.survivors[0]; player={...s0,id:-1,pid:myPid,name:'ADMIN',alive:false,watching:true,mesh:null,flashRig:null,pos:{x:s0.pos.x,z:s0.pos.z},actions:[],input:null,path:[]}; }   // admin watching: not in the round, just a spectator
+  player=player||W.survivors[0]||monster;
   player.isPlayer=true;
   while(camera.children.length) camera.remove(camera.children[0]); world.scene.add(camera); camera.fov=PREF.fov; camera.updateProjectionMatrix();
   let vm=null; if(player.isMonster){ vm=makeEntityViewArms(); camera.add(vm); }
@@ -955,7 +957,8 @@ function beginRound(opts,myPid,net){
   { const md=document.querySelector('#abilityPick .card[data-ab="mimic"] .d'); if(md){ if(!md.dataset.base) md.dataset.base=md.innerHTML; md.innerHTML=md.dataset.base+(W.lastLight?'<br><b>LIGHTS OUT:</b> no swipe. [2] is a flashlight, like theirs.':''); } }
   $('apAnom').innerHTML=W.anomaly.name?`This round: <b>${W.anomaly.name}</b> · ${W.anomaly.desc}`:'This round: no anomaly';
   $('abilityPick').classList.toggle('hidden',!player.isMonster); if(player.isMonster) setTimeout(renderAbilityPick,0);
-  $('role').textContent=player.isMonster?'You are the Entity':'You are a Survivor';
+  $('role').textContent=player.watching?'ADMIN · watching':player.isMonster?'You are the Entity':'You are a Survivor';
+  if(player.watching) setTimeout(()=>{ if(G&&G.player===player) cycleSpectate(1); },0);
   const anomaly=W.anomaly;
   $('seedTag').textContent='seed: '+String(W.seed).replace(/-(\d+)$/,'  ·  round $1')+(net?'  ·  online':'');
   const an=$('anomaly'); if(anomaly.name){ $('anTitle').textContent=anomaly.name; $('anDesc').textContent=anomaly.desc; an.classList.remove('hidden'); an.style.opacity=1; const g0=G; setTimeout(()=>{ if(G===g0) an.style.opacity=0; },player.isMonster?CONFIG.freezeTime*1000:7000); } else an.classList.add('hidden');
@@ -1033,12 +1036,31 @@ $('menuBtn').addEventListener('click',leaveGame);
    ===================================================================== */
 let NET=null;   // {room, me}
 let JOIN_TOK=0;
+/* ---------- ADMIN (hidden: Ctrl+Shift+K on the menu) ---------- */
+let ADMIN=null;   // {room, key}
+function adminKeyStored(){ try{ return sessionStorage.getItem('huntAdmin')||''; }catch(e){ return ''; } }
+function openAdminPanel(){ if(G&&!G.over) return; PANELS.forEach(x=>$(x).classList.add('hidden')); $('menu').classList.add('hidden'); $('adminPanel').classList.remove('hidden');
+  $('adminNote').textContent=SERVER_URL?'':'No game server on this site.'; $('adminKey').value=adminKeyStored(); $('adminList').innerHTML=''; if(!ADMIN) $('adminKey').focus(); }
+function closeAdminPanel(){ if(ADMIN){ try{ ADMIN.room.leave(); }catch(e){} ADMIN=null; } $('adminLogin').classList.remove('hidden'); $('adminPanel').classList.add('hidden'); $('menu').classList.remove('hidden'); }
+async function adminUnlock(){
+  const key=$('adminKey').value.trim().toUpperCase(); if(!key) return; $('adminNote').textContent='Checking key…';
+  let room; try{ room=await joinAdmin(key); }catch(e){ $('adminNote').textContent=isNetworkError(e)?'Can\'t reach the server (it may be waking up, try again in a minute).':'Wrong or expired key.'; return; }
+  try{ sessionStorage.setItem('huntAdmin',key); }catch(e){}
+  ADMIN={room,key}; $('adminLogin').classList.add('hidden'); $('adminNote').textContent='Live games (updates every 2s)';
+  room.onMessage('games',list=>{ if(!ADMIN||ADMIN.room!==room) return;
+    $('adminList').innerHTML=list.length?list.map(g=>`<div class="ag"><div><b>${esc(g.code)}</b> · ${g.phase==='playing'?'in a round'+(g.timeLeft!=null?' ('+Math.floor(g.timeLeft/60)+':'+String(g.timeLeft%60).padStart(2,'0')+' left)':'')+(g.anomaly?' · '+esc(g.anomaly):''):'lobby '+g.players.length+'/6'}${g.watching?' · '+g.watching+' watching':''}<div class="who">${g.players.map(esc).join(', ')||'(empty)'}</div></div><button class="opt" data-adm="${esc(g.code)}">${g.phase==='playing'?'Spectate':'Join'}</button></div>`).join(''):'<div class="none">No games running right now.</div>';
+    $('adminList').querySelectorAll('[data-adm]').forEach(b=>b.addEventListener('click',()=>{ const code=b.dataset.adm, k=ADMIN.key; try{ ADMIN.room.leave(); }catch(e){} ADMIN=null; $('adminLogin').classList.remove('hidden'); $('adminPanel').classList.add('hidden'); openOnlineLobby(code,k); })); });
+  room.onLeave(()=>{ if(ADMIN&&ADMIN.room===room){ ADMIN=null; $('adminLogin').classList.remove('hidden'); $('adminNote').textContent='Disconnected (the key may have expired).'; } });
+}
+$('adminGo').addEventListener('click',adminUnlock); $('adminKey').addEventListener('keydown',e=>{ if(e.code==='Enter') adminUnlock(); e.stopPropagation(); });
+$('adminClose').addEventListener('click',closeAdminPanel);
+addEventListener('keydown',e=>{ if(e.ctrlKey&&e.shiftKey&&e.code==='KeyK'&&!$('menu').classList.contains('hidden')){ e.preventDefault(); openAdminPanel(); } });
 function netLeave(){ JOIN_TOK++; if(NET){ const r=NET.room; NET=null; try{ r.leave(); }catch(e){} } }
 function initModeButtons(){
   const on=$('modeOnline'); on.disabled=!SERVER_URL; on.title=SERVER_URL?'':'No game server is set up for this site yet';
   document.querySelectorAll('.opt[data-g="net"]').forEach(b=>b.classList.toggle('on',b.dataset.v===SET.net));
 }
-async function openOnlineLobby(code){
+async function openOnlineLobby(code,adminKey){
   if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
   netLeave(); clearInterval(lobbyTimer);
   PANELS.forEach(x=>$(x).classList.add('hidden')); $('end').classList.add('hidden'); $('lobby').classList.remove('hidden');
@@ -1046,7 +1068,7 @@ async function openOnlineLobby(code){
   LOBBY=null; SFX.init();
   let room; const tok=++JOIN_TOK, t0=performance.now();
   for(;;){   // the free server sleeps when idle: keep retrying while it wakes up instead of failing straight away
-    try{ room=await joinRoom(code,{name:playerName(),v:GAME_VERSION,size:SET.size,anomalies:anomalySetting(SET.anomaly)}); break; }
+    try{ room=await joinRoom(code,{name:playerName(),v:GAME_VERSION,size:SET.size,anomalies:anomalySetting(SET.anomaly),...(adminKey?{admin:adminKey}:{})}); break; }
     catch(e){ if(tok!==JOIN_TOK) return;   // they backed out meanwhile
       const waited=(performance.now()-t0)/1000;
       if(isNetworkError(e)&&waited<90){ wakeServer(); $('lbStatus').textContent=`Waking up the server… ${Math.round(waited)}s (it sleeps when nobody's playing, this can take up to a minute)`; await new Promise(r=>setTimeout(r,3000)); if(tok!==JOIN_TOK) return; continue; }
@@ -1059,8 +1081,8 @@ async function openOnlineLobby(code){
   room.onMessage('lobby',L=>{ if(!NET||NET.room!==room) return;
     const players=L.players.map(q=>({...q,joined:true,you:q.key===NET.me}));
     while(players.length<6) players.push({joined:false});
-    LOBBY={online:true,seed:L.code,size:L.size,anomalies:L.anomalies,bots:L.bots,entity:L.entity,countdown:L.countdown,players};
-    renderLobby(); });
+    LOBBY={online:true,seed:L.code,size:L.size,anomalies:L.anomalies,bots:L.bots,entity:L.entity,countdown:L.countdown,players,watching:(L.watchers||[]).includes(NET.me)};
+    renderLobby(); if(LOBBY.watching) $('lbStatus').textContent='ADMIN: the lobby is full, you\'re watching. You\'ll get a slot when one opens.'; });
   room.onMessage('start',opts=>{ if(!NET||NET.room!==room) return; clearInterval(lobbyTimer); beginRound(opts,NET.me,NET); });
   room.onMessage('s',S=>{ if(G&&G.net===NET) applySnapshot(S); });
   room.onMessage('ev',evs=>{ if(G&&G.net===NET) G.events.push(...evs); });
@@ -1752,7 +1774,7 @@ function draw(dt){
   if(host.inVent){ camera.position.set(host.inVent.cam.x,0.36,host.inVent.cam.z); eye=0.36; }
   animateWalls(dt); drawBreaker(dt);   // levers + lamp now; the red dot is placed after the camera moves (renderFrame)
   if(G.shake>0){ G.shake-=dt; const a=Math.min(1,G.shake)*0.035; camera.position.x+=(Math.random()-0.5)*a; camera.position.y+=(Math.random()-0.5)*a; }
-  camera.rotation.z=Math.sin(t*0.7)*0.004+Math.sin(bp*Math.PI)*0.007*bw+(host===p&&!p.isMonster?(p.mesh.userData.fall||0)*0.45:0);
+  camera.rotation.z=Math.sin(t*0.7)*0.004+Math.sin(bp*Math.PI)*0.007*bw+(host===p&&!p.isMonster&&p.mesh?(p.mesh.userData.fall||0)*0.45:0);
   if(host===p&&p.leanOff){ const lx=Math.cos(p.yaw), lz=-Math.sin(p.yaw), lm=p.isMonster?CONFIG.leanEntity:CONFIG.leanSurvivor;
     camera.position.x+=lx*p.leanOff; camera.position.z+=lz*p.leanOff; camera.position.y-=Math.abs(p.leanOff)*0.12; camera.rotation.z-=(p.leanOff/lm)*0.14; }
   SFX.listener(host.pos.x,eye,host.pos.z,camera.rotation.y);
@@ -1810,6 +1832,7 @@ window.__game={generateMap,bfs,neighbors,CONFIG,get G(){return G;}};
    ===================================================================== */
 if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Object.defineProperties(window,{
   $:{get:()=>$,configurable:true},
+  ADMIN:{get:()=>ADMIN, set:v=>{ADMIN=v;},configurable:true},
   ANOMALIES:{get:()=>ANOMALIES,configurable:true},
   BASE_CONFIG:{get:()=>BASE_CONFIG,configurable:true},
   BOT_NAMES:{get:()=>BOT_NAMES,configurable:true},
@@ -1880,6 +1903,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   _wd:{get:()=>_wd,configurable:true},
   _wh:{get:()=>_wh,configurable:true},
   addInteractable:{get:()=>addInteractable,configurable:true},
+  adminKeyStored:{get:()=>adminKeyStored,configurable:true},
   agentById:{get:()=>agentById,configurable:true},
   angDiff:{get:()=>angDiff,configurable:true},
   animateEntity:{get:()=>animateEntity,configurable:true},
@@ -1905,6 +1929,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   chooseAbility:{get:()=>chooseAbility,configurable:true},
   clamp:{get:()=>clamp,configurable:true},
   cleanName:{get:()=>cleanName,configurable:true},
+  closeAdminPanel:{get:()=>closeAdminPanel,configurable:true},
   closeViewer:{get:()=>closeViewer,configurable:true},
   collide:{get:()=>collide,configurable:true},
   composer:{get:()=>composer, set:v=>{composer=v;},configurable:true},
@@ -1934,6 +1959,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   isDark:{get:()=>isDark,configurable:true},
   isNetworkError:{get:()=>isNetworkError,configurable:true},
   isWet:{get:()=>isWet,configurable:true},
+  joinAdmin:{get:()=>joinAdmin,configurable:true},
   joinRoom:{get:()=>joinRoom,configurable:true},
   keys:{get:()=>keys,configurable:true},
   last:{get:()=>last, set:v=>{last=v;},configurable:true},
@@ -1977,6 +2003,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   noiseRadius:{get:()=>noiseRadius,configurable:true},
   normalFromHeight:{get:()=>normalFromHeight,configurable:true},
   onCaught:{get:()=>onCaught,configurable:true},
+  openAdminPanel:{get:()=>openAdminPanel,configurable:true},
   openLobby:{get:()=>openLobby,configurable:true},
   openPanel:{get:()=>openPanel,configurable:true},
   openViewer:{get:()=>openViewer,configurable:true},
