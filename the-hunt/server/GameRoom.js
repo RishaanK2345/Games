@@ -52,7 +52,7 @@ export class GameRoom extends Room {
   }
 
   async onAuth(c, o) {   // an admin key gets you in anywhere; it's checked here so a wrong one never joins
-    if (o && o.admin) { if (!(await checkAdmin(o.admin))) throw new Error('Wrong or expired admin key'); c.userData = { admin: true }; }
+    if (o && o.admin) { if (!(await checkAdmin(o.admin))) throw new Error('Wrong admin key'); c.userData = { admin: true }; }
     return true;
   }
   onJoin(c, o) {

@@ -1045,13 +1045,13 @@ function openAdminPanel(){ if(G&&!G.over) return; PANELS.forEach(x=>$(x).classLi
 function closeAdminPanel(){ if(ADMIN){ try{ ADMIN.room.leave(); }catch(e){} ADMIN=null; } $('adminLogin').classList.remove('hidden'); $('adminPanel').classList.add('hidden'); $('menu').classList.remove('hidden'); }
 async function adminUnlock(){
   const key=$('adminKey').value.trim().toUpperCase(); if(!key) return; $('adminNote').textContent='Checking key…';
-  let room; try{ room=await joinAdmin(key); }catch(e){ $('adminNote').textContent=isNetworkError(e)?'Can\'t reach the server (it may be waking up, try again in a minute).':'Wrong or expired key.'; return; }
+  let room; try{ room=await joinAdmin(key); }catch(e){ $('adminNote').textContent=isNetworkError(e)?'Can\'t reach the server (it may be waking up, try again in a minute).':'Wrong key.'; return; }
   try{ sessionStorage.setItem('huntAdmin',key); }catch(e){}
   ADMIN={room,key}; $('adminLogin').classList.add('hidden'); $('adminNote').textContent='Live games (updates every 2s)';
   room.onMessage('games',list=>{ if(!ADMIN||ADMIN.room!==room) return;
     $('adminList').innerHTML=list.length?list.map(g=>`<div class="ag"><div><b>${esc(g.code)}</b> · ${g.phase==='playing'?'in a round'+(g.timeLeft!=null?' ('+Math.floor(g.timeLeft/60)+':'+String(g.timeLeft%60).padStart(2,'0')+' left)':'')+(g.anomaly?' · '+esc(g.anomaly):''):'lobby '+g.players.length+'/6'}${g.watching?' · '+g.watching+' watching':''}<div class="who">${g.players.map(esc).join(', ')||'(empty)'}</div></div><button class="opt" data-adm="${esc(g.code)}">${g.phase==='playing'?'Spectate':'Join'}</button></div>`).join(''):'<div class="none">No games running right now.</div>';
     $('adminList').querySelectorAll('[data-adm]').forEach(b=>b.addEventListener('click',()=>{ const code=b.dataset.adm, k=ADMIN.key; try{ ADMIN.room.leave(); }catch(e){} ADMIN=null; $('adminLogin').classList.remove('hidden'); $('adminPanel').classList.add('hidden'); openOnlineLobby(code,k); })); });
-  room.onLeave(()=>{ if(ADMIN&&ADMIN.room===room){ ADMIN=null; $('adminLogin').classList.remove('hidden'); $('adminNote').textContent='Disconnected (the key may have expired).'; } });
+  room.onLeave(()=>{ if(ADMIN&&ADMIN.room===room){ ADMIN=null; $('adminLogin').classList.remove('hidden'); $('adminNote').textContent='Disconnected from the server.'; } });
 }
 $('adminGo').addEventListener('click',adminUnlock); $('adminKey').addEventListener('keydown',e=>{ if(e.code==='Enter') adminUnlock(); e.stopPropagation(); });
 $('adminClose').addEventListener('click',closeAdminPanel);
