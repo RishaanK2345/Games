@@ -1060,26 +1060,27 @@ $('browseBtn').addEventListener('click',()=>{ if(SET.net==='online') openBrowse(
 $('browseClose').addEventListener('click',()=>closeBrowse(false));
 /* ---------- ADMIN (hidden: type "admin" on the menu) ---------- */
 let ADMIN=null;   // {room, key}
-function adminKeyStored(){ try{ return sessionStorage.getItem('huntAdmin')||''; }catch(e){ return ''; } }
+try{ sessionStorage.removeItem('huntAdmin'); }catch(e){}   // older builds saved the key here; wipe it
+function adminKeyField(){ const k=$('adminKey'); k.value=''; k.name='k'+Math.random().toString(36).slice(2); k.readOnly=true; return k; }   // fresh random name + readonly until focus so the browser never autofills it
 function openAdminPanel(){ if(G&&!G.over) return; PANELS.forEach(x=>$(x).classList.add('hidden')); $('menu').classList.add('hidden'); $('adminPanel').classList.remove('hidden');
-  $('adminNote').textContent=SERVER_URL?'':'No game server on this site.'; $('adminKey').value=adminKeyStored(); $('adminList').innerHTML=''; if(!ADMIN) $('adminKey').focus(); }
-function closeAdminPanel(){ if(ADMIN){ try{ ADMIN.room.leave(); }catch(e){} ADMIN=null; } $('adminLogin').classList.remove('hidden'); $('adminPanel').classList.add('hidden'); $('menu').classList.remove('hidden'); }
+  $('adminNote').textContent=SERVER_URL?'':'No game server on this site.'; adminKeyField(); $('adminList').innerHTML=''; if(!ADMIN) $('adminKey').focus(); }
+function closeAdminPanel(){ adminKeyField(); if(ADMIN){ try{ ADMIN.room.leave(); }catch(e){} ADMIN=null; } $('adminLogin').classList.remove('hidden'); $('adminPanel').classList.add('hidden'); $('menu').classList.remove('hidden'); }
 async function adminUnlock(){
   const key=$('adminKey').value.trim().toUpperCase(); if(!key) return; $('adminNote').textContent='Checking key…';
   let room; try{ room=await joinAdmin(key); }catch(e){ $('adminNote').textContent=isNetworkError(e)?'Can\'t reach the server (it may be waking up, try again in a minute).':'Wrong key.'; return; }
-  try{ sessionStorage.setItem('huntAdmin',key); }catch(e){}
+  adminKeyField();   // don't leave the key sitting in the box
   ADMIN={room,key}; $('adminLogin').classList.add('hidden'); $('adminNote').textContent='Live games (updates every 2s)';
   room.onMessage('games',list=>{ if(!ADMIN||ADMIN.room!==room) return;
     $('adminList').innerHTML=list.length?list.map(g=>`<div class="ag"><div><b>${esc(g.code)}</b> · ${g.phase==='playing'?'in a round'+(g.timeLeft!=null?' ('+Math.floor(g.timeLeft/60)+':'+String(g.timeLeft%60).padStart(2,'0')+' left)':'')+(g.anomaly?' · '+esc(g.anomaly):''):'lobby '+g.players.length+'/6'}${g.watching?' · '+g.watching+' watching':''}<div class="who">${g.players.map(esc).join(', ')||'(empty)'}</div></div>${g.phase==='playing'?`<span><button class="opt" data-adm="${esc(g.code)}">Spectate</button> <button class="opt" data-adm="${esc(g.code)}" data-mid="1"${g.players.length>=6?' disabled title="All 6 slots are real players"':''}>Join round</button></span>`:`<button class="opt" data-adm="${esc(g.code)}">Join</button>`}</div>`).join(''):'<div class="none">No games running right now.</div>';
     $('adminList').querySelectorAll('[data-adm]').forEach(b=>b.addEventListener('click',()=>{ const code=b.dataset.adm, k=ADMIN.key, mid=!!b.dataset.mid; try{ ADMIN.room.leave(); }catch(e){} ADMIN=null; $('adminLogin').classList.remove('hidden'); $('adminPanel').classList.add('hidden'); openOnlineLobby(code,k,mid); })); });
   room.onLeave(()=>{ if(ADMIN&&ADMIN.room===room){ ADMIN=null; $('adminLogin').classList.remove('hidden'); $('adminNote').textContent='Disconnected from the server.'; } });
 }
-$('adminGo').addEventListener('click',adminUnlock); $('adminKey').addEventListener('keydown',e=>{ if(e.code==='Enter') adminUnlock(); e.stopPropagation(); });
+$('adminGo').addEventListener('click',adminUnlock); $('adminKey').addEventListener('focus',e=>{ e.target.readOnly=false; }); $('adminKey').addEventListener('keydown',e=>{ if(e.code==='Enter') adminUnlock(); e.stopPropagation(); });
 $('adminClose').addEventListener('click',closeAdminPanel);
 let ADMIN_TYPED='';   // typing the word "admin" on the main menu (outside a text box) opens the admin panel
 addEventListener('keydown',e=>{ if($('menu').classList.contains('hidden')||e.ctrlKey||e.metaKey||e.altKey) return;
   if(document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
-  if(e.key&&e.key.length===1){ ADMIN_TYPED=(ADMIN_TYPED+e.key.toLowerCase()).slice(-5); if(ADMIN_TYPED==='admin'){ ADMIN_TYPED=''; openAdminPanel(); } } }, true);
+  if(e.key&&e.key.length===1){ ADMIN_TYPED=(ADMIN_TYPED+e.key.toLowerCase()).slice(-5); if(ADMIN_TYPED==='admin'){ ADMIN_TYPED=''; e.preventDefault(); openAdminPanel(); } } }, true);   // preventDefault: the final 'n' of admin must not land in the key box
 function netLeave(){ JOIN_TOK++; if(NET){ const r=NET.room; NET=null; try{ r.leave(); }catch(e){} } }
 function initModeButtons(){
   const on=$('modeOnline'); on.disabled=!SERVER_URL; on.title=SERVER_URL?'':'No game server is set up for this site yet';
@@ -1955,7 +1956,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   addFlashRig:{get:()=>addFlashRig,configurable:true},
   addInteractable:{get:()=>addInteractable,configurable:true},
   addSurvivor:{get:()=>addSurvivor,configurable:true},
-  adminKeyStored:{get:()=>adminKeyStored,configurable:true},
+  adminKeyField:{get:()=>adminKeyField,configurable:true},
   agentById:{get:()=>agentById,configurable:true},
   angDiff:{get:()=>angDiff,configurable:true},
   animateEntity:{get:()=>animateEntity,configurable:true},
