@@ -99,6 +99,18 @@
   #o-choices kbd { font: inherit; background: var(--yellow); color: #0d0221; padding: 0 0.3em; margin-right: 0.5em; }
   #o-choices button:hover kbd, #o-choices button:focus-visible kbd { background: #0d0221; color: var(--yellow); }
   #o-choices small { font-size: 0.75em; opacity: 0.85; }
+  #o-choices.compact { gap: 0.6em; max-width: 64em; }
+  #o-choices.compact button { width: 11.4em; padding: 0.6em 0.8em; line-height: 1.45; }
+  #o-choices.compact strong { font-size: 1.1em; margin-bottom: 0.3em; }
+  #o-choices.compact .back { width: auto; padding: 0.5em; }
+  #o-choices .pvp-row { flex-basis: 100%; text-align: center; }
+  #o-choices input {
+    font: inherit; color: var(--ink); background: rgba(13, 2, 33, 0.8); border: 0.125em solid var(--cyan); padding: 0.6em 0.8em; margin-left: 0.6em; width: 12em;
+  }
+  #o-choices input:focus { outline: none; border-color: var(--yellow); }
+  #o-choices .pvp-join { display: flex; gap: 0.6em; align-items: stretch; }
+  #o-choices .pvp-join input { width: 6em; margin: 0; text-align: center; letter-spacing: 0.25em; text-transform: uppercase; font-size: 1.2em; }
+  #o-choices .pvp-join button { width: 8em; }
   #o-choices .back { flex-basis: 100%; width: auto; text-align: center; border-color: rgba(247, 243, 255, 0.4); }
   @media (prefers-reduced-motion: no-preference) {
     #o-hint { animation: blink 1.1s steps(2, jump-none) infinite; }
@@ -436,7 +448,9 @@ const BOSS = {
   hackRange: 230, hackWarn: 0.9, hackCooldown: [7, 10],                     // a red warning line for hackWarn seconds before it lands
   playerBurn: 3, playerBurnSlow: 0.6, playerBlind: 5,                       // Overheat on you: 1 health a second for 3s and slowed; Reboot Optics: 5s of near darkness
 };
-const diffOf = lv => DIFFICULTY[lv && lv.diff] || DIFFICULTY.medium;
+// the 1v1 arena's rules: not a pickable difficulty, so it lives outside DIFFICULTY
+const PVP_RULES = { label: '1v1', blurb: '', randomGuns: false, finiteAmmo: false, criticalChance: 0, enemiesPerRoom: [0], floorChances: [1, 0, 0], backup: [0, 0] };
+const diffOf = lv => (lv && lv.pvp ? PVP_RULES : DIFFICULTY[lv && lv.diff] || DIFFICULTY.medium);
 
 /* Security cameras. One sits in a corner of some rooms and sweeps back and forth. If you stay in its cone for notice
    seconds, the few enemies nearest you are told where you are (again every repeat seconds while it still sees you).
@@ -1242,6 +1256,7 @@ function openDoor(tx, ty, who) {
     for (const [dx, dy] of DIRS) stack.push([x + dx, y + dy]);
   }
   Sound.door();
+  if (who === player && isPvp() && !net.applying) netSend({ t: 'door', x: tx, y: ty, s: 1 });
 }
 
 /** Straight-line visibility between two world points. */
@@ -1345,6 +1360,26 @@ const mouse = { sx: W / 2, sy: H / 2, down: false };
 window.addEventListener('keydown', e => {
   if (rebinding) { e.preventDefault(); if (!e.repeat) finishRebind(e.code); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;        // leave browser shortcuts alone
+  if (e.target && e.target.tagName === 'INPUT') {          // typing a name or a room code
+    if (e.key === 'Enter') { e.preventDefault(); netButton(e.target.id === 'pvp-code' ? 'join' : 'create'); }
+    else if (e.code === 'Escape') e.target.blur();
+    return;
+  }
+  if ((state === 'lobby' || state === 'pvpEnd') && !pauseOpen) {     // 1v1 screens: only Esc does anything here
+    if (e.code === 'Escape') { e.preventDefault(); if (cyberOpen) toggleCyber(false); else if (state === 'lobby') pvpExit(); }
+    return;
+  }
+  if (state === 'title' && menuScreen && !bindsOpen && !cyberOpen && !pauseOpen) {   // main menu and the single player menu
+    const m = /^(Digit|Numpad)([1-9])$/.exec(e.code);
+    if (m) {
+      e.preventDefault();
+      const n = +m[2];
+      if (menuScreen === 'main' && n <= 2) menuPick(n === 1 ? 'single' : 'pvp');
+      else if (menuScreen === 'single') { if (n === 1) menuPick('continue'); else if (Object.keys(DIFFICULTY)[n - 2]) menuPick(Object.keys(DIFFICULTY)[n - 2]); }
+      return;
+    }
+    if (e.code === 'Escape' && menuScreen === 'single') { e.preventDefault(); showTitle(); return; }
+  }
   if (pickingDiff && e.code === 'Escape') { e.preventDefault(); closePicker(); return; }
   if (pickingDiff && /^(Digit|Numpad)[1234]$/.test(e.code)) {      // choice in the new-map picker: always 1 to 4
     e.preventDefault(); chooseDifficulty(Object.keys(DIFFICULTY)[+e.code.slice(-1) - 1]); return;
@@ -1380,10 +1415,11 @@ window.addEventListener('keydown', e => {
   if (pickingDiff && !['nextMap', 'restart', 'mute'].includes(action)) return;        // new-map picker open: game paused
 
   switch (action) {
-    case 'restart': if (state !== 'win') startMission(); break;     // respawn on this map (not after a win: pick a new map then)
+    case 'restart': if (state !== 'win' && !isPvp()) startMission(); break;     // respawn on this map (not after a win: pick a new map then)
     case 'cyberMenu': toggleCyber(); break;
     case 'cyber': useCyber(); break;
     case 'cyber2':
+      if (isPvp()) break;
       if (selectedCyber2) useCyber(selectedCyber2);
       else if (state === 'play') { Sound.click(); say('Nothing on this key. Pick a second cyberware at the evac zone', 2); }
       break;
@@ -1417,7 +1453,7 @@ stage.addEventListener('mousedown', e => {
     if (rebinding && !e.target.closest('#binds')) { rebinding = null; renderBinds(); }   // clicking away cancels a rebind
     return;
   }
-  if (state === 'title') { startMission(); return; }
+  if (state === 'title' || state === 'lobby' || state === 'pvpEnd') return;   // menus are buttons now
   if (hackGame && state === 'play') { if (e.button === 0) hackClick(); return; }   // clicks pick codes in the hack
   if (e.button === 0) mouse.down = true;
 });
@@ -1814,30 +1850,54 @@ function showOverlay(title, body, hint, choices) {
   oTitle.textContent = title; oBody.innerHTML = body; oHint.textContent = hint;
   oChoices.innerHTML = choices || '';
   if (choices) oChoices.classList.add('show'); else oChoices.classList.remove('show');
+  oChoices.classList.remove('compact');
   overlay.classList.add('show');
 }
 function hideOverlay() { overlay.classList.remove('show'); }
 
+let menuScreen = null;                 // on the title: 'main' (single player or 1v1) or 'single' (the solo modes)
+
+/** The main menu: single player or 1v1 online. */
 function showTitle() {
+  menuScreen = 'main';
   showOverlay('Hotline Night City',
-    'A platinum client is bleeding out in gang territory. Get in, stabilize them, carry them out.<br><br>' +
-    '<b>Esc</b> opens the menu: controls, new map, volume. <b>' + kl('cyberMenu') + '</b> picks your cyberware and guns.' +
+    'A platinum client is bleeding out in gang territory. Get in, stabilize them, carry them out. Or fight a friend online.' +
     '<br><br><span style="font-size:11px;opacity:.55;line-height:1.4;display:inline-block;max-width:420px">' +
     'Unofficial fan game, free to play. Not affiliated with, approved by or endorsed by CD PROJEKT RED, R. Talsorian Games, ' +
     'Dennaton Games or Devolver Digital. Cyberpunk names and terms belong to their owners.</span>',
-    
-    
-    
-    
-    
-    'Click to deploy');
+    'Press 1 or 2, or click one',
+    '<button type="button" data-menu="single"><strong><kbd>1</kbd>Single player</strong><small>Rescue clients, or survive endless waves</small></button>' +
+    '<button type="button" data-menu="pvp"><strong><kbd>2</kbd>1v1 Online</strong><small>Best of 5 against a friend. Guns only, no cyberware</small></button>');
   document.getElementById('credit').style.display = 'block';
+}
+
+/** Single player: carry on with the current map, or roll a new one at any difficulty, or wave mode. */
+function showSingleMenu() {
+  menuScreen = 'single';
+  const cur = diffOf(level);
+  showOverlay('Single player',
+    '<b>Esc</b> in a run: controls, new map, volume. <b>' + kl('cyberMenu') + '</b>: cyberware and guns.',
+    'Press 1 to ' + (Object.keys(DIFFICULTY).length + 1) + ', or click one. Esc goes back.',
+    '<button type="button" data-menu="continue"><strong><kbd>1</kbd>Continue</strong><small>Map ' + levelNum + ', ' + cur.label + '. Pick up where you left off</small></button>' +
+    Object.keys(DIFFICULTY).map((id, i) => '<button type="button" data-menu-diff="' + id + '"><strong><kbd>' + (i + 2) + '</kbd>' + DIFFICULTY[id].label +
+      '</strong><small>New map. ' + DIFFICULTY[id].blurb + (id === 'waves' && bestWave ? '. Best: wave ' + bestWave : '') + '</small></button>').join('') +
+    '<button type="button" class="back" data-menu="main">Back</button>');
+  oChoices.classList.add('compact');                       // five modes: smaller cards so it all fits
+}
+
+function menuPick(what) {
+  Sound.init(); Sound.click();
+  if (what === 'single') showSingleMenu();
+  else if (what === 'pvp') { menuScreen = null; openLobby(); }
+  else if (what === 'main') showTitle();
+  else if (what === 'continue') startMission();
+  else if (DIFFICULTY[what]) { newLevel(what); startMission(); }
 }
 
 /** Starts or instantly restarts the mission. Bound to 9 and the title click. */
 function startMission() {
   Sound.init();
-  pickingDiff = false;
+  pickingDiff = false; menuScreen = null;
   loadout = randomGunsNow() ? rollLoadout() : [...manualLoadout];
   buildWorld();
   for (const set of layerSets) set.decal.getContext('2d').clearRect(0, 0, WORLD_W, WORLD_H);
@@ -1856,6 +1916,14 @@ function renderPause() {
   const slider = (kind, label) => '<label>' + label + '<input type="range" min="0" max="100" step="5" value="' + Math.round(Sound[kind] * 100) +
     '" data-vol="' + kind + '"><span class="val">' + Math.round(Sound[kind] * 100) + '%</span></label>';
   const inRun = state === 'play';
+  if (isPvp() && inRun) {
+    pauseEl.innerHTML = '<h2>1v1</h2><button type="button" class="main" data-p="resume">Back to the fight</button>' +
+      slider('musicVol', 'Music') + slider('sfxVol', 'Effects') +
+      '<div class="row"><button type="button" data-p="mute">' + (Sound.muted ? 'Unmute all' : 'Mute all') + '</button>' +
+      '<button type="button" data-p="controls">Controls</button><button type="button" data-p="pvpleave">Leave match</button></div>' +
+      '<p class="foot">The match keeps going while this is open.</p>';
+    return;
+  }
   pauseEl.innerHTML = '<h2>' + (inRun ? 'Paused' : 'Menu') + '</h2><button type="button" class="main" data-p="resume">' + (inRun ? 'Resume' : 'Back') + '</button>' +
     slider('musicVol', 'Music') + slider('sfxVol', 'Effects') +
     '<div class="row"><button type="button" data-p="mute">' + (Sound.muted ? 'Unmute all' : 'Mute all') + '</button>' +
@@ -1883,6 +1951,7 @@ pauseEl.addEventListener('click', e => {
   else if (what === 'controls') { togglePause(false); toggleBinds(true); }
   else if (what === 'respawn') { togglePause(false); startMission(); }
   else if (what === 'newmap') { togglePause(false); nextMap(); }
+  else if (what === 'pvpleave') { togglePause(false); pvpExit(); }
 });
 try { const v = JSON.parse(localStorage.getItem('flatline.volume')); if (v) { Sound.musicVol = clamp(+v.musicVol, 0, 1); Sound.sfxVol = clamp(+v.sfxVol, 0, 1); } } catch (err) { /* fine */ }
 
@@ -1950,6 +2019,11 @@ function renderCyber() {
   const locked = loadoutLocked();
   const lock = locked ? '<p class="lock">Locked. Stand in the evac zone to change weapons or cyberware.</p>' : '';
   if (locked) cyberEl.classList.add('locked'); else cyberEl.classList.remove('locked');
+  if (isPvp() || state === 'lobby' || state === 'pvpEnd') {   // 1v1: guns only
+    cyberTab = 'guns';
+    cyberEl.innerHTML = (locked ? '<p class="lock">Locked while the round is on. Change guns during the countdown.</p>' : '<p class="sub">1v1: guns only. Mantis blades count as cyberware, so they are out.</p>') + gunsTabHtml();
+    return;
+  }
   if (cyberTab === 'guns') { cyberEl.innerHTML = tabs + lock + gunsTabHtml(); return; }
   cyberEl.innerHTML = tabs + lock + '<p class="sub">Click to pick up to two: the first goes on ' + kl('cyber') + ', the second on ' + kl('cyber2') +
     '. Click a picked one again to drop it. The Sandevistan takes both slots.</p><div class="list">' +
@@ -2020,6 +2094,7 @@ function gunChartHtml(slot) {
 /** Puts a gun in a weapon slot (0 to 2). If it was already in another slot, the two swap. */
 function assignSlot(i, id) {
   if (!WEAPONS[id] || WEAPONS[id].carryOnly || loadout[i] === id) return;
+  if ((isPvp() || state === 'lobby' || state === 'pvpEnd') && WEAPONS[id].cyberware) { Sound.click(); say('No cyberware in 1v1', 1.5); return; }
   if (randomGunsNow() && state === 'play') { Sound.click(); say('Hard mode: guns are random. Cyberware can still be changed', 2); return; }
   if (loadoutLocked()) { denyChange(); return; }
   const other = loadout.indexOf(id);
@@ -2039,6 +2114,7 @@ function assignSlot(i, id) {
 
 /** Weapons and cyberware can only be swapped at the AV. True while a run is on and you are not standing in the evac zone. */
 function loadoutLocked() {
+  if (isPvp()) return state === 'play' && net.live;           // 1v1: change guns before a round starts, not during it
   return state === 'play' && !(floorIdx === 0 && tileAt(tileOf(player.x), tileOf(player.y)) === 'X');
 }
 function denyChange() {
@@ -2118,7 +2194,7 @@ let pickerReturn = null;              // the screen the new-map picker was opene
 
 /** Opens the new-map picker: three difficulties, plus a way back. Works mid-run (the game pauses), after a win, or after dying. */
 function nextMap() {
-  if (state === 'title') return;
+  if (state === 'title' || state === 'lobby' || state === 'pvpEnd' || isPvp()) return;
   if (pickingDiff) { closePicker(); return; }             // the same key again backs out
   pickingDiff = true; mouse.down = false;
   toggleBinds(false); toggleCyber(false);
@@ -2147,7 +2223,14 @@ function chooseDifficulty(diff) {
   newLevel(diff);
   startMission();
 }
+oChoices.addEventListener('input', e => { if (e.target.id === 'pvp-code') { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); net.codeDraft = e.target.value; } else if (e.target.id === 'pvp-name') net.nameDraft = e.target.value; });
 oChoices.addEventListener('click', e => {
+  const nb = e.target.closest('[data-net]');
+  if (nb) { netButton(nb.dataset.net); return; }
+  const mb = e.target.closest('[data-menu]');
+  if (mb) { menuPick(mb.dataset.menu); return; }
+  const md = e.target.closest('[data-menu-diff]');
+  if (md) { menuPick(md.dataset.menuDiff); return; }
   const btn = e.target.closest('[data-diff]');
   if (btn) chooseDifficulty(btn.dataset.diff);
   else if (e.target.closest('[data-back-play]')) closePicker();
@@ -2156,6 +2239,7 @@ oChoices.addEventListener('click', e => {
 /** Which track the soundtrack should be on right now. */
 function musicMood() {
   if (window.__forceMood) return window.__forceMood;      // test hook: lets a recording pin one track
+  if (isPvp() && state === 'play') return 'combat';
   if (state !== 'play') return 'menu';
   if (clients.some(c => c.crit && !c.extracted && c.timeLeft <= 30)) return 'critical';
   if (clients.some(c => c.carried)) return 'extract';
@@ -2338,6 +2422,13 @@ function winMission() {
 function useMedkit() {
   if (state !== 'play') return;
   const p = player;
+  if (isPvp()) {                                           // 1v1: one medkit a round, and the server does the healing
+    if (pvpFrozen()) return;
+    if (p.medkits <= 0) { say('No medkit left this round', 1); return; }
+    if (p.hp >= CFG.player.hp) { say('Health already full', 1); return; }
+    p.medkits--; netSend({ t: 'heal' }); spawnSparks(p.x, p.y, '#5dff9b', 12); Sound.stim();
+    return;
+  }
   if (p.medkits <= 0) { say('No medkits', 1); return; }
   if (p.hp >= CFG.player.hp) { say('Health already full', 1); return; }
   p.medkits--;
@@ -2353,7 +2444,9 @@ function throwGrenade() {
   const m = screenToWorld(mouse.sx, mouse.sy);
   const dist = Math.min(g.maxThrow, Math.hypot(m.x - p.x, m.y - p.y));
   const flight = g.fuse * 0.75, speed = dist / flight;     // lands on the cursor, then sits briefly
+  if (pvpFrozen()) return;
   grenades.push({ x: p.x, y: p.y, vx: Math.cos(p.angle) * speed, vy: Math.sin(p.angle) * speed, fuse: g.fuse, flight });
+  if (isPvp()) netSend({ t: 'gren', x: Math.round(p.x), y: Math.round(p.y), vx: Math.round(Math.cos(p.angle) * speed * 10) / 10, vy: Math.round(Math.sin(p.angle) * speed * 10) / 10, fuse: g.fuse, flight });
   p.grenadeCooldown = g.cooldown;
   Sound.click(); breakCamo();
 }
@@ -2374,7 +2467,7 @@ function updateGrenades(dt) {
       if (blocksSight(tileOf(gr.x), tileOf(ny))) gr.vy *= -0.5; else gr.y = ny;
     }
     gr.fuse -= dt;
-    if (gr.fuse <= 0) explode(gr.x, gr.y);
+    if (gr.fuse <= 0) explode(gr.x, gr.y, CFG.grenade, gr);
   }
   grenades = grenades.filter(gr => gr.fuse > 0);
   for (const b of blasts) b.t -= dt;
@@ -2397,6 +2490,7 @@ function breakDoor(tx, ty) {
     for (const [dx, dy] of DIRS) stack.push([x + dx, y + dy]);
   }
   if (broke) {
+    if (isPvp() && !net.applying) netSend({ t: 'door', x: tx, y: ty, s: 2 });
     addShake(2.5); Sound.door(); Sound.noise(0.14, 0.45);
     // the crash is heard by everyone in the rooms on either side: they flinch and stare at the door, then come to check it
     const cx = tx * TILE + TILE / 2, cy = ty * TILE + TILE / 2, rooms = new Set();
@@ -2445,7 +2539,7 @@ function explodeBarrel(br) {
   explode(x, y);
 }
 
-function explode(x, y, g = CFG.grenade) {
+function explode(x, y, g = CFG.grenade, src = null) {
   // nearby barrels catch the blast and go up a moment later: chain reactions
   for (const br of floorStates[floorIdx].barrels) {
     if (!br.alive) continue;
@@ -2466,7 +2560,8 @@ function explode(x, y, g = CFG.grenade) {
     }
   }
   // your own grenade hurts you too
-  if (Math.hypot(player.x - x, player.y - y) < g.radius && hasLOS(x, y, player.x, player.y)) {
+  if (isPvp()) { if (!(src && src.remote)) pvpBlast(x, y, g); }        // 1v1: the thrower's side works out the damage
+  else if (Math.hypot(player.x - x, player.y - y) < g.radius && hasLOS(x, y, player.x, player.y)) {
     for (let i = 0; i < g.selfDmg && !player.dead; i++) damagePlayer(Math.atan2(player.y - y, player.x - x));
   }
   blasts.push({ x, y, t: 0.45, life: 0.45, r: g.radius });
@@ -2485,7 +2580,7 @@ function explode(x, y, g = CFG.grenade) {
 let lastCyberTap = 0;                 // when the cyberware key was last pressed, for double-tap items
 
 function useCyber(id = selectedCyber) {
-  if (state !== 'play' || !CYBERWARE[id]) return;
+  if (state !== 'play' || !CYBERWARE[id] || isPvp()) return;      // no cyberware in 1v1
   const p = player, c = CYBERWARE[id];
   if ((id === 'sandevistan' && p.sandy > 0) || (id === 'smartlink' && p.smart > 0) || (id === 'camo' && p.camo > 0)) return;   // already running
   if (p.cyberCd[id] > 0) { say(c.name + ' ready in ' + Math.ceil(p.cyberCd[id]) + 's', 1); Sound.click(); return; }
@@ -2612,6 +2707,7 @@ function meleeSwing(w) {
     if (shieldBlocks(e, Math.atan2(-dy, -dx))) { spawnSparks(e.x, e.y, '#eaffff', 6); Sound.click(); alertEnemy(e, p.x, p.y); continue; }
     damageEnemy(e, p.angle, blades === 2 ? 9999 : Math.ceil(e.cfg.hp / 2));   // one blade: half its health, so a second hit finishes it
   }
+  if (isPvp()) pvpMelee(w);
   for (const cm of floorStates[floorIdx].cameras || []) {   // blades smash cameras too
     if (cm.alive && Math.hypot(cm.x - p.x, cm.y - p.y) <= (w.reach || 20) + 6 && Math.abs(angDiff(Math.atan2(cm.y - p.y, cm.x - p.x), p.angle)) <= 1.2) destroyCamera(cm);
   }
@@ -2619,6 +2715,11 @@ function meleeSwing(w) {
 
 function updatePlayer(dt) {
   const p = player, c = CFG.player;
+  if (pvpFrozen()) {                                       // 1v1: before the round, after you go down, or with a menu open you can only look around
+    if (!p.dead && !pauseOpen && !cyberOpen && !bindsOpen) { const m = screenToWorld(mouse.sx, mouse.sy); p.angle = Math.atan2(m.y - p.y, m.x - p.x); }
+    p.muzzle -= dt; p.flash -= dt; p.slash -= dt; p.charge = 0;
+    return;
+  }
 
   // movement
   let mx = 0, my = 0;
@@ -2703,11 +2804,13 @@ function updatePlayer(dt) {
       p.ammo[p.weapon]--;
       const spread = w.spread;
       const side = w.akimbo ? (p.akimboSide = -(p.akimboSide || 1)) * 3.5 : 0;   // dual pistols fire from alternating hands
+      const bx = p.x + Math.cos(p.angle) * 8 - Math.sin(p.angle) * side, by = p.y + Math.sin(p.angle) * 8 + Math.cos(p.angle) * side, shots = [];
       for (let i = 0; i < w.pellets; i++) {
-        spawnBullet(p.x + Math.cos(p.angle) * 8 - Math.sin(p.angle) * side, p.y + Math.sin(p.angle) * 8 + Math.cos(p.angle) * side,
-                    p.angle + rand(-spread, spread),
-                    w.bulletSpeed * (w.pellets > 1 ? rand(0.85, 1.1) : 1), 'player', w);
+        const a = p.angle + rand(-spread, spread), sp = w.bulletSpeed * (w.pellets > 1 ? rand(0.85, 1.1) : 1);
+        spawnBullet(bx, by, a, sp, 'player', w);
+        shots.push([Math.round(a * 1000) / 1000, Math.round(sp)]);
       }
+      if (isPvp()) netSend({ t: 'fire', x: Math.round(bx * 10) / 10, y: Math.round(by * 10) / 10, w: p.weapon, p: shots });   // the other screen copies the shot
       p.fireTimer = w.fireDelay;
       p.muzzle = w.thrown ? 0 : 0.05;
       if (!w.thrown) {                                     // the shot lights up the room for a frame or two, and leaves a wisp of smoke
@@ -3672,8 +3775,9 @@ function updateBullets(dt) {
       }
       if (blocked && !pierce) {
         b.dead = true; spawnSparks(b.x, b.y, b.from === 'player' ? CYAN : YELLOW, 4);
-        if (b.w && b.w.breaksDoors && isClosedDoor(tileOf(b.x), tileOf(b.y))) breakDoor(tileOf(b.x), tileOf(b.y));
+        if (b.from !== 'remote' && b.w && b.w.breaksDoors && isClosedDoor(tileOf(b.x), tileOf(b.y))) breakDoor(tileOf(b.x), tileOf(b.y));   // the shooter's side breaks it and tells the other
       } else if (b.from === 'player') {
+        if (isPvp() && pvpBulletHit(b) && !pierce) { b.dead = true; break; }
         for (const e of enemies) {
           if (e.dead || Math.hypot(e.x - b.x, e.y - b.y) >= e.r + 2) continue;
           if (!pierce) {
@@ -3687,12 +3791,14 @@ function updateBullets(dt) {
           if (e.dead || Math.hypot(e.x - b.x, e.y - b.y) > AI.railNearMiss || (b.hit && b.hit.includes(e)) || (b.spooked || (b.spooked = [])).includes(e)) continue;
           b.spooked.push(e); makeSuspicious(e, b.ox, b.oy);
         }
+      } else if (b.from === 'remote') {                     // the other player's round: it stops on you, the server says what it did
+        if (!player.dead && !pierce && Math.hypot(player.x - b.x, player.y - b.y) < player.r + 2) b.dead = true;
       } else if (!player.dead && Math.hypot(player.x - b.x, player.y - b.y) < player.r + 2) {
         damagePlayer(b.angle); b.dead = true;
       }
     }
     if (b.traveled >= b.range || b.x < -40 || b.y < -40 || b.x > WORLD_W + 40 || b.y > WORLD_H + 40) b.dead = true;   // out of range, or off the map
-    if (b.dead && b.w && b.w.thrown && !b.dropped) {          // a thrown knife lands where it stopped: pick it back up, and enemies may spot it
+    if (b.dead && b.w && b.w.thrown && !b.dropped && b.from !== 'remote') {          // a thrown knife lands where it stopped: pick it back up, and enemies may spot it
       b.dropped = true;
       let kx = b.x, ky = b.y;
       for (let k = 0; k < 6 && isSolid(tileOf(kx), tileOf(ky)); k++) { kx -= Math.cos(b.angle) * 4; ky -= Math.sin(b.angle) * 4; }
@@ -3750,10 +3856,465 @@ function updateParticles(dt) {
 }
 
 /* =====================================================================
+   12b. 1V1 ONLINE  -  two medics, one arena, best of 5. Guns and grenades only: no cyberware.
+   The server (hotline-night-city-server) keeps score and owns both health bars. Each side simulates its
+   own player and reports what its bullets hit; the other player's moves, shots, grenades and doors are
+   copied over so both screens show the same fight.
+   ===================================================================== */
+const PVP = {
+  // ?server=ws://localhost:8080 points the game at a local server for testing
+  server: (() => { try { return new URLSearchParams(location.search).get('server'); } catch (err) { return null; } })() || 'wss://hotline-night-city-1v1.onrender.com',
+  site: 'hotline-night-city.onrender.com',
+  sendRate: 20,              // position updates a second
+  interpDelay: 0.1,          // the other player is drawn this far in the past, so their movement is smooth
+  // damage per hit against the other player (8 health). Blades and the railgun kill in one.
+  dmg: { pistol: 2, dual: 1, smg: 1, ar: 2, lmg: 1, shotgun: 1, sniper: 8, knives: 4, katana: 8, mantis: 8 },
+  grenade: { max: 6, min: 2 },   // grenade damage at the center and at the edge of the blast
+  swapFor: ['ar', 'smg', 'shotgun', 'lmg', 'dual', 'katana', 'knives', 'sniper'],   // what replaces cyberware weapons in your loadout
+  nameKey: 'flatline.pvpName',
+};
+const net = { ws: null, status: 'off', pending: null, code: '', you: 0, names: [null, null], ready: [false, false], phase: 'off',
+              scores: [0, 0], round: 0, toWin: 3, live: false, countdown: 0, roundMsg: null, applying: false, sendT: 0,
+              hitAcc: 0, opp: null, soloLevel: null, err: '', nameDraft: null, codeDraft: '' };
+const isPvp = () => !!(level && level.pvp);
+let weaponIds = null;
+const weaponId = w => { if (!weaponIds) weaponIds = new Map(Object.entries(WEAPONS).map(([k, v]) => [v, k])); return weaponIds.get(w); };
+const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function pvpName() {
+  if (net.nameDraft !== null) return net.nameDraft;
+  try { return localStorage.getItem(PVP.nameKey) || ''; } catch (err) { return ''; }
+}
+
+/** Your loadout for a round: your own picks, with cyberware weapons (mantis blades) swapped for plain ones. */
+function pvpLoadout() {
+  const out = [];
+  for (const id of manualLoadout) if (WEAPONS[id] && !WEAPONS[id].cyberware && !out.includes(id)) out.push(id);
+  for (const id of PVP.swapFor) if (out.length < manualLoadout.length && !out.includes(id)) out.push(id);
+  return out;
+}
+
+/* ---------- the arena: seeded, so both players build the same one from the seed the server sends ---------- */
+function mulberry32(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+/** A mirrored arena: a small spawn room at each end with two doors, and random cover in the big room between. side 0 = you start left. */
+function makeArena(seed, side) {
+  const R = mulberry32(seed), ri = (a, b) => a + Math.floor(R() * (b - a + 1)), pk = arr => arr[Math.floor(R() * arr.length)];
+  const X0 = 3, X1 = 44, Y0 = 3, Y1 = 20, MID = 11, WALL = 10, mir = x => COLS - 1 - x;
+  const spawnL = { x: 6, y: MID }, spawnR = { x: mir(6), y: MID };
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const g = Array.from({ length: ROWS }, () => Array(COLS).fill('#'));
+    for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) g[y][x] = '.';
+    const put = (x, y, ch) => { if (y >= Y0 && y <= Y1 && x >= X0 && x <= X1) { g[y][x] = ch; g[y][mir(x)] = ch; } };
+    for (let y = Y0; y <= Y1; y++) put(WALL, y, '#');
+    const doorsY = [ri(Y0 + 1, MID - 3), ri(MID + 2, Y1 - 2)];
+    for (const d of doorsY) { put(WALL, d, 'D'); put(WALL, d + 1, 'D'); }
+    // a crate or two in each spawn room, against the back wall, for a little cover at the start
+    if (R() < 0.7) put(X0, ri(Y0, MID - 3), 'o');
+    if (R() < 0.7) put(X0, ri(MID + 3, Y1), 'o');
+    // cover in the big room: crates, crate stacks and short wall stubs. The left half is rolled, the right half mirrors it.
+    const pieces = ri(5, 8);
+    for (let i = 0; i < pieces; i++) {
+      const kind = pk(['crate', 'crate', 'stack', 'wallH', 'wallV', 'pillar']);
+      const x = ri(13, 23), y = ri(Y0 + 1, Y1 - 1);
+      if (kind === 'crate') put(x, y, 'o');
+      else if (kind === 'stack') { put(x, y, 'o'); put(x + (x < 23 ? 1 : 0), y, 'o'); put(x, y + 1, 'o'); }
+      else if (kind === 'wallH') { const len = ri(3, 5); for (let k = 0; k < len; k++) if (x + k <= 23) put(x + k, y, '#'); }
+      else if (kind === 'wallV') { const len = ri(3, 4); for (let k = 0; k < len; k++) put(x, y + k, '#'); }
+      else { put(x, y, '#'); put(Math.min(23, x + 1), y, '#'); put(x, y + 1, '#'); put(Math.min(23, x + 1), y + 1, '#'); }
+    }
+    // keep the doorways and the spawns clear
+    for (const d of doorsY) for (const yy of [d - 1, d, d + 1, d + 2]) for (const xx of [WALL - 1, WALL + 1, WALL + 2]) if (g[yy] && g[yy][xx] !== undefined && yy >= Y0 && yy <= Y1) { g[yy][xx] = '.'; g[yy][mir(xx)] = '.'; }
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { g[spawnL.y + dy][spawnL.x + dx] = '.'; g[spawnR.y + dy][spawnR.x + dx] = '.'; }
+    // everything open has to be reachable from a spawn (no sealed pockets), and the two spawns have to connect
+    const seen = new Uint8Array(COLS * ROWS), stack = [[spawnL.x, spawnL.y]];
+    seen[spawnL.y * COLS + spawnL.x] = 1;
+    while (stack.length) {
+      const [x, y] = stack.pop();
+      for (const [dx, dy] of DIRS) {
+        const nx = x + dx, ny = y + dy, ch = g[ny] && g[ny][nx];
+        if ((ch === '.' || ch === 'D') && !seen[ny * COLS + nx]) { seen[ny * COLS + nx] = 1; stack.push([nx, ny]); }
+      }
+    }
+    let ok = true;
+    for (let y = 0; y < ROWS && ok; y++) for (let x = 0; x < COLS; x++) if ((g[y][x] === '.' || g[y][x] === 'D') && !seen[y * COLS + x]) { ok = false; break; }
+    if (!ok) continue;
+    // rooms: two spawn rooms that match, and the arena floor between
+    const sideStyle = pk('abcdef'.split('')), midStyle = pk('abcdef'.split('').filter(s => s !== sideStyle));
+    const sideAccent = pk(ACCENTS), midAccent = pk(ACCENTS.filter(a => a !== sideAccent));
+    const light = (x, y, r) => ({ x: Math.round(x * TILE), y: Math.round(y * TILE), r });
+    const rooms = [
+      { x: X0, y: Y0, w: WALL - X0, h: Y1 - Y0 + 1, style: sideStyle, accent: sideAccent, lights: [light(6.5, MID, 70)] },
+      { x: WALL + 1, y: Y0, w: mir(WALL) - WALL - 1, h: Y1 - Y0 + 1, style: midStyle, accent: midAccent,
+        lights: [light(17, 7, 72), light(24, 14, 78), light(31, 7, 72)] },
+      { x: mir(WALL) + 1, y: Y0, w: WALL - X0, h: Y1 - Y0 + 1, style: sideStyle, accent: sideAccent, lights: [light(mir(6) + 0.5, MID, 70)] },
+    ];
+    const fl = Array.from({ length: ROWS }, () => Array(COLS).fill('a'));
+    for (const r of rooms) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) fl[y][x] = r.style;
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (g[y][x] === 'D') fl[y][x] = 'D';
+    const me = side ? spawnR : spawnL;
+    return { pvp: true, arena: true, diff: 'pvp', seed, spawns: [spawnL, spawnR],
+             floors: [{ arena: true, rows: g.map(r => r.join('')), floor: fl.map(r => r.join('')), ents: [{ t: 'P', x: me.x, y: me.y }],
+                        rooms, cars: [], barrels: [], cameras: [], security: null, servers: [] }] };
+  }
+  return null;
+}
+
+/* ---------- connection ---------- */
+function netConnect() {
+  if (net.ws && net.ws.readyState <= 1) return;
+  net.err = '';
+  let ws;
+  try { ws = new WebSocket(PVP.server); } catch (err) { net.status = 'off'; net.err = offlineMsg(true); renderLobby(); return; }
+  net.ws = ws; net.status = 'connecting'; renderLobby();
+  ws.onopen = () => { if (net.ws !== ws) return; net.status = 'online'; if (net.pending) { netSend(net.pending); net.pending = null; } renderLobby(); };
+  ws.onmessage = ev => { if (net.ws !== ws) return; let m; try { m = JSON.parse(ev.data); } catch (err) { return; } netReceive(m); };
+  ws.onclose = () => {
+    if (net.ws !== ws) return;
+    const wasConnecting = net.status === 'connecting';
+    net.ws = null; net.status = 'off'; net.code = ''; net.pending = null; net.live = false;
+    net.err = wasConnecting ? offlineMsg(false) : 'Lost the connection to the 1v1 server.';
+    if (isPvp() || state === 'pvpEnd') pvpToLobby(net.err);
+    else renderLobby();
+  };
+  ws.onerror = () => {};
+}
+function offlineMsg(blocked) {
+  const onSite = /onrender\.com$|localhost|127\.0\.0\.1/.test(location.hostname);
+  if (blocked || !onSite) return 'Could not reach the 1v1 server. Online play only works on the website: ' + PVP.site;
+  return 'Could not reach the 1v1 server. It sleeps when nobody is playing and takes about a minute to wake up: wait a bit, then try again.';
+}
+function netSend(m) { if (net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(m)); }
+/** Sends now if connected, otherwise connects first and sends once it is open. */
+function netRequest(m) {
+  if (net.ws && net.ws.readyState === 1) { netSend(m); return; }
+  net.pending = m; netConnect();
+}
+
+function netReceive(m) {
+  switch (m.t) {
+    case 'room':
+      net.code = m.code; net.you = m.you; net.names = m.names; net.ready = m.ready; net.scores = m.scores; net.err = '';
+      if (m.phase === 'lobby' || m.phase === 'matchEnd') net.phase = m.phase;
+      if (state === 'lobby') renderLobby();
+      if (state === 'pvpEnd') renderMatchEnd();
+      break;
+    case 'error': net.err = m.msg; renderLobby(); break;
+    case 'round': startPvpRound(m); break;
+    case 'fight':
+      if (!isPvp()) break;
+      net.phase = 'fight'; net.live = true; net.countdown = 0; say('FIGHT', 1.2); Sound.alarm && Sound.alarm();
+      break;
+    case 's': {
+      const o = net.opp; if (!o) break;
+      o.buf.push({ t: performance.now() / 1000, x: +m.x, y: +m.y, a: +m.a });
+      if (o.buf.length > 30) o.buf.shift();
+      if (WEAPONS[m.w]) o.weapon = m.w;
+      o.charge = !!m.c;
+      break;
+    }
+    case 'fire': remoteFire(m); break;
+    case 'gren':
+      if (!isPvp()) break;
+      grenades.push({ x: +m.x, y: +m.y, vx: +m.vx, vy: +m.vy, fuse: +m.fuse, flight: +m.flight, remote: true });
+      Sound.click();
+      break;
+    case 'door':
+      if (!isPvp() || !doorOpen) break;
+      net.applying = true;
+      try { if (m.s === 2) breakDoor(m.x | 0, m.y | 0); else if (isClosedDoor(m.x | 0, m.y | 0)) openDoor(m.x | 0, m.y | 0, null); } finally { net.applying = false; }
+      break;
+    case 'swing': if (net.opp) { net.opp.slash = 0.14; net.opp.slashWeapon = WEAPONS[m.w] ? m.w : 'katana'; Sound.slash(); } break;
+    case 'hp': netHp(m); break;
+    case 'roundEnd': {
+      net.live = false; net.phase = 'roundEnd'; net.scores = m.scores;
+      const won = m.winner === net.you;
+      net.roundMsg = { text: m.matchOver ? (won ? 'MATCH POINT TAKEN' : 'MATCH LOST') : won ? 'ROUND WON' : 'ROUND LOST', won, t: 3 };
+      if (won) Sound.win();
+      break;
+    }
+    case 'matchEnd': net.scores = m.scores; net.phase = 'matchEnd'; net.lastWinner = m.winner; showMatchEnd(); break;
+    case 'left': pvpToLobby('Your opponent left. Waiting for someone to join with your code.'); break;
+  }
+}
+
+/* ---------- rounds ---------- */
+function startPvpRound(m) {
+  const arena = makeArena(m.seed, m.side);
+  if (!arena) return;
+  if (!isPvp() && state !== 'lobby' && state !== 'pvpEnd') return;
+  net.round = m.round; net.scores = m.scores; net.names = m.names; net.you = m.you; net.toWin = m.toWin;
+  net.phase = 'countdown'; net.live = false; net.countdown = m.countdown; net.roundMsg = null; net.hitAcc = 0;
+  pickingDiff = false; toggleCyber(false); toggleBinds(false);
+  level = arena;
+  paintStaticLayers();
+  startMission();
+  loadout = pvpLoadout();
+  player.weapon = player.prevWeapon = loadout[Math.min(loadout.length, CFG.player.startSlot) - 1];
+  player.medkits = 1; player.hp = m.hp[m.you];
+  const other = arena.spawns[1 - m.side], ox = other.x * TILE + TILE / 2, oy = other.y * TILE + TILE / 2;
+  net.opp = { x: ox, y: oy, angle: m.side ? 0 : Math.PI, weapon: 'pistol', walk: 0, hp: m.hp[1 - m.you], dead: false,
+              flash: 0, muzzle: 0, slash: 0, slashWeapon: null, charge: false, buf: [] };
+  player.angle = m.side ? Math.PI : 0;
+  cam.x = player.x; cam.y = player.y;
+  say('Round ' + m.round, 2);
+}
+
+/** Copies the other player's shot into this world. These rounds never hurt you here: the shooter reports hits. */
+function remoteFire(m) {
+  const o = net.opp, w = WEAPONS[m.w];
+  if (!isPvp() || !o || !w || !Array.isArray(m.p)) return;
+  for (const s of m.p.slice(0, 12)) spawnBullet(+m.x, +m.y, +s[0], +s[1], 'remote', w);
+  o.muzzle = w.thrown ? 0 : 0.05; o.charge = false;
+  if (w.pierce) beams.push({ x: +m.x, y: +m.y, a: +m.p[0][0], t: 0.35 });
+  if (w.thrown) Sound.slash(); else Sound.gun(m.w);
+}
+
+/** The server's word on both health bars. */
+function netHp(m) {
+  if (!isPvp() || !player) return;
+  const me = net.you, o = net.opp;
+  player.hp = m.hp[me];
+  if (o) o.hp = m.hp[1 - me];
+  if (m.dmg > 0 && m.target === me) {
+    player.flash = 0.08; hurt = 1; glitchT = 0.2;
+    spawnBlood(player.x, player.y, rand(0, Math.PI * 2), 7); addShake(4); Sound.hurt();
+  }
+  if (m.dmg > 0 && o && m.target !== me) { o.flash = 0.08; spawnBlood(o.x, o.y, rand(0, Math.PI * 2), 7); }
+  if (m.dmg < 0 && o && m.target !== me) spawnSparks(o.x, o.y, '#5dff9b', 12);
+  if (player.hp <= 0 && !player.dead) { player.dead = true; mouse.down = false; spawnBlood(player.x, player.y, rand(0, 6.28), 26); addShake(7); Sound.die(); }
+  if (o && o.hp <= 0 && !o.dead) {
+    o.dead = true; spawnBlood(o.x, o.y, rand(0, 6.28), 26);
+    stampCorpse(o.x, o.y, o.angle, LOOKS.rival, o.weapon);
+    addShake(2.5); Sound.kill();
+  }
+}
+
+/** Every frame, even with a menu open: send where you are, slide the other player toward where they were, send hits. */
+function netTick(dt) {
+  if (net.roundMsg) { net.roundMsg.t -= dt; if (net.roundMsg.t <= 0) net.roundMsg = null; }
+  if (!isPvp() || state !== 'play' || !net.opp) return;
+  const o = net.opp;
+  o.flash -= dt; o.muzzle -= dt; o.slash -= dt;
+  if (net.phase === 'countdown') net.countdown = Math.max(0, net.countdown - dt);
+  if (net.hitAcc > 0) { if (net.live) netSend({ t: 'hit', dmg: Math.min(8, Math.round(net.hitAcc)) }); net.hitAcc = 0; }
+  net.sendT -= dt;
+  if (net.sendT <= 0) {
+    net.sendT = 1 / PVP.sendRate;
+    netSend({ t: 's', x: Math.round(player.x * 10) / 10, y: Math.round(player.y * 10) / 10, a: Math.round(player.angle * 100) / 100, w: player.weapon, c: player.charge > 0 ? 1 : 0 });
+  }
+  // interpolate: draw them where they were interpDelay ago, between the two updates around that moment
+  if (o.dead || !o.buf.length) return;
+  const rt = performance.now() / 1000 - PVP.interpDelay, b = o.buf;
+  let x, y, a;
+  if (rt <= b[0].t) ({ x, y, a } = b[0]);
+  else {
+    let i = b.length - 1;
+    while (i > 0 && b[i - 1].t > rt) i--;
+    const A = b[Math.max(0, i - 1)], B = b[i];
+    if (rt >= B.t || A === B) ({ x, y, a } = B);
+    else { const k = (rt - A.t) / (B.t - A.t); x = A.x + (B.x - A.x) * k; y = A.y + (B.y - A.y) * k; a = A.a + angDiff(B.a, A.a) * k; }
+  }
+  o.walk += Math.hypot(x - o.x, y - o.y);
+  o.x = x; o.y = y; o.angle = a;
+}
+
+/** True when your medic cannot act this frame: before the round, after you go down, or with a menu open. */
+function pvpFrozen() {
+  return isPvp() && (!net.live || player.dead || pauseOpen || cyberOpen || bindsOpen);
+}
+
+/** A bullet of yours touching the other player: count it once. */
+function pvpBulletHit(b) {
+  const o = net.opp;
+  if (!o || o.dead || !net.live || b.hitOpp || Math.hypot(o.x - b.x, o.y - b.y) >= CFG.player.radius + 2) return false;
+  b.hitOpp = true;
+  net.hitAcc += PVP.dmg[weaponId(b.w)] || 1;
+  spawnBlood(o.x, o.y, b.angle, 4);
+  return true;
+}
+
+/** Katana swing against the other player. */
+function pvpMelee(w) {
+  netSend({ t: 'swing', w: player.weapon });
+  const o = net.opp, p = player;
+  if (!o || o.dead || !net.live) return;
+  const dx = o.x - p.x, dy = o.y - p.y, r = CFG.player.radius;
+  let hit;
+  if (w.rect) {
+    const ca = Math.cos(p.angle), sa = Math.sin(p.angle), along = dx * ca + dy * sa, side = dx * sa - dy * ca;
+    hit = along > 0 && along <= w.reach + r && Math.abs(side) <= w.bladeGap / 2 + r + 1;
+  } else hit = Math.hypot(dx, dy) <= w.reach + r && Math.abs(angDiff(Math.atan2(dy, dx), p.angle)) <= w.arc / 2;
+  if (hit && hasLOS(p.x, p.y, o.x, o.y)) { net.hitAcc += PVP.dmg[p.weapon] || 4; spawnBlood(o.x, o.y, p.angle, 10); }
+}
+
+/** Your grenade going off: damage to the other player and to you, falling off with distance. */
+function pvpBlast(x, y, g) {
+  if (!net.live) return;
+  const dmgAt = (tx, ty) => {
+    const d = Math.hypot(tx - x, ty - y);
+    return d < g.radius && hasLOS(x, y, tx, ty) ? Math.max(1, Math.round(PVP.grenade.max + (PVP.grenade.min - PVP.grenade.max) * d / g.radius)) : 0;
+  };
+  const o = net.opp;
+  if (o && !o.dead) net.hitAcc += dmgAt(o.x, o.y);
+  if (!player.dead) { const k = dmgAt(player.x, player.y); if (k) netSend({ t: 'hit', dmg: k, self: true }); }
+}
+
+/* ---------- screens: lobby, match end ---------- */
+function openLobby() {
+  pickingDiff = false; pickerReturn = null; mouse.down = false; hackGame = null;
+  if (!isPvp()) net.soloLevel = level;
+  state = 'lobby';
+  toggleBinds(false); toggleCyber(false); togglePause(false);
+  renderLobby();
+  if (!net.ws) netConnect();
+}
+
+function renderLobby() {
+  if (state !== 'lobby') return;
+  const inRoom = !!net.code, me = net.you, them = 1 - me;
+  const status = net.status === 'connecting' ? '<br><br><span style="color:var(--yellow)">Connecting to the server... (a sleeping server can take up to a minute)</span>'
+               : net.err ? '<br><br><span style="color:var(--pink)">' + escHtml(net.err) + '</span>' : '';
+  const rules = 'Best of 5 against a friend online. A new arena every round. Your guns and grenades, one medkit a round, no cyberware.';
+  if (!inRoom) {
+    showOverlay('1v1 Online', rules + status, 'Make a room and send your friend the code, or type theirs to join.',
+      '<div class="pvp-row"><label>Your name <input id="pvp-name" maxlength="16" autocomplete="off" spellcheck="false" value="' + escHtml(pvpName()) + '" placeholder="Medic"></label></div>' +
+      '<button type="button" data-net="create"><strong>Create room</strong><small>Get a code to send</small></button>' +
+      '<div class="pvp-join"><input id="pvp-code" maxlength="4" autocomplete="off" spellcheck="false" placeholder="CODE" value="' + escHtml(net.codeDraft) + '">' +
+      '<button type="button" data-net="join"><strong>Join</strong><small>Type the code</small></button></div>' +
+      '<button type="button" data-net="guns"><strong>Pick guns</strong><small>' + escHtml(pvpLoadout().map(id => WEAPONS[id].short || WEAPONS[id].name).join(', ')) + '</small></button>' +
+      '<button type="button" class="back" data-net="exit">Back to the main menu</button>');
+    return;
+  }
+  const who = i => net.names[i] ? escHtml(net.names[i]) + (net.ready[i] ? ' <span style="color:#39ff88">READY</span>' : ' <span style="opacity:.6">not ready</span>') : '<span style="opacity:.6">waiting for a player...</span>';
+  showOverlay('1v1 Online',
+    'Room code <b style="font-size:1.6em;letter-spacing:.2em;color:var(--yellow)">' + escHtml(net.code) + '</b><br>Send it to your friend. They pick 1v1 Online, type it and press Join.<br><br>' +
+    'You: ' + who(me) + '<br>Them: ' + who(them) + status,
+    net.names[them] ? 'The match starts when you are both ready.' : 'Waiting for your friend to join.',
+    '<button type="button" data-net="ready"><strong>' + (net.ready[me] ? 'Not ready' : 'Ready') + '</strong><small>' + (net.ready[me] ? 'Wait, not yet' : 'Start when they are ready too') + '</small></button>' +
+    '<button type="button" data-net="guns"><strong>Pick guns</strong><small>' + escHtml(pvpLoadout().map(id => WEAPONS[id].short || WEAPONS[id].name).join(', ')) + '</small></button>' +
+    '<button type="button" class="back" data-net="exit">Leave room</button>');
+}
+
+function showMatchEnd() {
+  state = 'pvpEnd'; net.live = false; mouse.down = false;
+  togglePause(false); toggleCyber(false); toggleBinds(false);
+  renderMatchEnd();
+}
+function renderMatchEnd() {
+  if (state !== 'pvpEnd') return;
+  const me = net.you, them = 1 - me, won = net.lastWinner === me;
+  const nm = i => escHtml(net.names[i] || 'Medic');
+  const rd = i => net.ready[i] ? ' <span style="color:#39ff88">ready for a rematch</span>' : '';
+  showOverlay(won ? 'You won' : 'You lost',
+    '<b>' + nm(me) + '</b> ' + net.scores[me] + ' : ' + net.scores[them] + ' <b>' + nm(them) + '</b><br><br>You' + rd(me) + '<br>' + nm(them) + rd(them),
+    'Rematch starts when you both press Rematch.',
+    '<button type="button" data-net="ready"><strong>' + (net.ready[me] ? 'Cancel rematch' : 'Rematch') + '</strong><small>Same room, new arenas</small></button>' +
+    '<button type="button" data-net="guns"><strong>Pick guns</strong><small>' + escHtml(pvpLoadout().map(id => WEAPONS[id].short || WEAPONS[id].name).join(', ')) + '</small></button>' +
+    '<button type="button" class="back" data-net="exit">Leave</button>');
+}
+
+/** Back to the lobby screen in the same room (the other player left, or the connection dropped). */
+function pvpToLobby(msg) {
+  net.live = false; net.phase = 'lobby'; net.opp = null; net.roundMsg = null; hackGame = null; mouse.down = false;
+  if (msg) net.err = msg;
+  togglePause(false); toggleCyber(false); toggleBinds(false);
+  state = 'lobby';
+  renderLobby();
+}
+
+/** Leaves the room and goes back to the main menu with your solo map. */
+function pvpExit() {
+  netSend({ t: 'leave' });
+  const ws = net.ws; net.ws = null;
+  if (ws) try { ws.close(); } catch (err) { /* fine */ }
+  Object.assign(net, { status: 'off', pending: null, code: '', names: [null, null], ready: [false, false], phase: 'off', live: false, opp: null, roundMsg: null, err: '' });
+  togglePause(false); toggleCyber(false); toggleBinds(false);
+  if (isPvp() && net.soloLevel) {
+    level = net.soloLevel;
+    paintStaticLayers(); buildWorld();
+    for (const set of layerSets) set.decal.getContext('2d').clearRect(0, 0, WORLD_W, WORLD_H);
+    cam.x = player.x; cam.y = player.y;
+  }
+  loadout = [...manualLoadout];
+  state = 'title';
+  showTitle();
+}
+
+function netButton(what) {
+  Sound.init();
+  const nameEl = document.getElementById('pvp-name'), codeEl = document.getElementById('pvp-code');
+  const name = nameEl ? nameEl.value.trim().slice(0, 16) : pvpName();
+  if (nameEl) { net.nameDraft = name; try { localStorage.setItem(PVP.nameKey, name); } catch (err) { /* fine */ } }
+  if (what === 'create') { net.err = ''; netRequest({ t: 'create', name: name || 'Medic' }); renderLobby(); }
+  else if (what === 'join') {
+    const code = (codeEl ? codeEl.value : '').toUpperCase().replace(/[^A-Z]/g, '');
+    net.codeDraft = code;
+    if (code.length !== 4) { net.err = 'Room codes are 4 letters'; renderLobby(); return; }
+    net.err = ''; netRequest({ t: 'join', code, name: name || 'Medic' }); renderLobby();
+  }
+  else if (what === 'ready') netSend({ t: 'ready', on: !net.ready[net.you] });
+  else if (what === 'guns') { cyberTab = 'guns'; toggleCyber(true); }
+  else if (what === 'exit') pvpExit();
+  Sound.click();
+}
+
+/* ---------- drawing ---------- */
+function drawOpponent() {
+  const o = net.opp;
+  if (!o || o.dead || !isVisible(o.x, o.y)) return;
+  if (o.slash > 0) {
+    const kw = WEAPONS[o.slashWeapon] || WEAPONS.katana, sa = o.slash / 0.14;
+    ctx.strokeStyle = hexA('#ffffff', 0.9 * sa); ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(o.x, o.y, (kw.reach || 24) - 3, o.angle - (kw.arc || 1.2) / 2, o.angle + (kw.arc || 1.2) / 2); ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+  if (o.charge && WEAPONS[o.weapon] && WEAPONS[o.weapon].charge) {      // their railgun charging: the warning you get
+    const gx = o.x + Math.cos(o.angle) * 21, gy = o.y + Math.sin(o.angle) * 21;
+    drawGlow(gx, gy, '#3fa9ff', 8 + Math.sin(time * 30) * 3);
+  }
+  if (o.muzzle > 0) drawGlow(o.x + Math.cos(o.angle) * 13, o.y + Math.sin(o.angle) * 13, (WEAPON_ART[o.weapon] || {}).glow || YELLOW, 3);
+  drawFigure(o.x, o.y, o.angle, LOOKS.rival, o.flash, o.muzzle, false, o.weapon, o.walk);
+  // health pips over their head
+  const n = CFG.player.hp, x0 = Math.round(o.x - n * 2), y0 = Math.round(o.y - 13);
+  ctx.fillStyle = DARK; ctx.fillRect(x0 - 1, y0 - 1, n * 4 + 1, 4);
+  for (let i = 0; i < n; i++) { ctx.fillStyle = i < o.hp ? '#ff4d6d' : '#3a1a4a'; ctx.fillRect(x0 + i * 4, y0, 3, 2); }
+}
+
+function drawPvpHud() {
+  const me = net.you, them = 1 - me;
+  const nm = i => String(net.names[i] || 'Medic').toUpperCase().slice(0, 10);
+  // score: you in cyan, them in pink
+  ctx.font = FONT;
+  const left = nm(me) + ' ' + net.scores[me], right = net.scores[them] + ' ' + nm(them);
+  hudText(left, W / 2 - 10, 7, CYAN, 'right');
+  hudText(':', W / 2, 7, INK, 'center');
+  hudText(right, W / 2 + 10, 7, '#ff4d6d', 'left');
+  hudText('ROUND ' + net.round + '  FIRST TO ' + net.toWin, W / 2, 19, '#9a94b8', 'center');
+  // countdown, big in the middle
+  if (net.phase === 'countdown' && net.countdown > 0) {
+    const n = Math.ceil(net.countdown);
+    ctx.font = '24px "Press Start 2P", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = DARK; ctx.fillText(String(n), W / 2 + 2, H / 2 - 28);
+    ctx.fillStyle = YELLOW; ctx.fillText(String(n), W / 2, H / 2 - 30);
+  }
+  if (net.roundMsg) {
+    ctx.font = '16px "Press Start 2P", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const col = net.roundMsg.won ? '#39ff88' : '#ff4d6d';
+    ctx.fillStyle = DARK; ctx.fillText(net.roundMsg.text, W / 2 + 2, H / 2 - 28);
+    ctx.fillStyle = col; ctx.fillText(net.roundMsg.text, W / 2, H / 2 - 30);
+  }
+  ctx.textBaseline = 'top';
+}
+
+/* =====================================================================
    13. UPDATE
    ===================================================================== */
 function update(dt) {
-  if (bindsOpen || cyberOpen || pickingDiff || pauseOpen) { ePressed = false; return; }   // a panel, the picker or the pause menu is open: game is paused
+  netTick(dt);
+  // a panel, the picker or the pause menu is open: game is paused. Not online, though: the other player keeps going.
+  if ((bindsOpen || cyberOpen || pickingDiff || pauseOpen) && !(isPvp() && state === 'play')) { ePressed = false; return; }   // a panel, the picker or the pause menu is open: game is paused
   // Sandevistan: the world (enemies, every bullet, grenades) runs slow. You and your timers do not.
   const wdt = state === 'play' && player.sandy > 0 ? dt * CYBERWARE.sandevistan.slow : dt;
   time += dt;
@@ -3811,6 +4372,7 @@ const LOOKS = {
   heavy:  { body: PURPLE, bodies: [PURPLE, '#3f51d9', '#5a2ea6'], trim: '#1f0f45', head: '#4a4a66', accent: CYAN, boots: '#0f0c1e', helmet: true, w: 6 },
   hacker: { body: '#1fbf75', bodies: ['#1fbf75', '#17a2a8'], trim: '#06281c', head: '#0c1a14', accent: '#7dffb0', boots: '#06140f', helmet: true, w: 5 },
   shield: { body: '#2f5fd0', bodies: ['#2f5fd0', '#2a4bb0'], trim: '#0f1f55', head: '#26304f', accent: '#eaffff', boots: '#0b1026', helmet: true, shield: true, w: 6 },
+  rival:  { body: '#ff4d6d', trim: '#5a0f24', head: '#f0d6c8', accent: '#ff2a6d', boots: '#2a1020', pack: true, w: 5 },   // the other medic in 1v1
   drone:  { body: '#2b2f45', bodies: ['#2b2f45', '#33283f'], trim: '#ff3b3b', head: '#2b2f45', accent: '#ff3b3b', boots: '#0b0a18', w: 4 },
 };
 
@@ -4051,7 +4613,7 @@ function paintOneFloor(plv, fi, set) {
     const ch = charAt(x, y), px0 = x * TILE, py0 = y * TILE, style = plv.floor[y][x];
 
     if (ch !== '#') {
-      if (fi === 0 && y === STREET_TOP && style === '.') paintSidewalk(f, px0, py0, x);
+      if (fi === 0 && !plv.arena && y === STREET_TOP && style === '.') paintSidewalk(f, px0, py0, x);
       else paintFloor(f, style, px0, py0, x, y);
       paintGrime(f, l, style, px0, py0, x, y, fi);
       if (charAt(x, y - 1) === '#') {                      // walls cast a shadow onto the floor below them
@@ -4105,7 +4667,7 @@ function paintOneFloor(plv, fi, set) {
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     const ch = charAt(x, y), px0 = x * TILE, py0 = y * TILE;
     if (ch !== '#') {
-      sh.fillStyle = fi === 0 && y >= STREET_TOP ? '#07050f' : '#0b0818';
+      sh.fillStyle = fi === 0 && !plv.arena && y >= STREET_TOP ? '#07050f' : '#0b0818';
       sh.fillRect(px0, py0, TILE, TILE);
       continue;
     }
@@ -4139,7 +4701,7 @@ function paintOneFloor(plv, fi, set) {
     for (const lt of r.lights || []) pool(lt.x, lt.y, lt.r, r.accent, 0.34);
     l.restore();
   }
-  if (fi === 0) for (let x = 3, i = 0; x < COLS; x += 7, i++) {
+  if (fi === 0 && !plv.arena) for (let x = 3, i = 0; x < COLS; x += 7, i++) {
     const lx = x * TILE + 8, ly = (STREET_TOP + 1) * TILE, col = i % 2 ? PINK : CYAN;
     pool(lx, ly, 64, col, 0.3);
     // the wet street mirrors each lamp as a long broken streak
@@ -4151,7 +4713,7 @@ function paintOneFloor(plv, fi, set) {
       l.fillRect(lx - 1 + wob, yy + 1, 2, 3);
     }
   }
-  if (fi === 0) {                                          // puddles: dark glossy patches with a pale rim of reflected sky
+  if (fi === 0 && !plv.arena) {                                          // puddles: dark glossy patches with a pale rim of reflected sky
     for (let i = 0; i < 16; i++) {
       const px = (Math.abs(Math.sin(i * 91.7 + plv.rooms.length) * 9973) % 1) * WORLD_W, py = (STREET_TOP + 1.5) * TILE + (Math.abs(Math.sin(i * 47.3) * 7919) % 1) * (ROWS - STREET_TOP - 2.5) * TILE;
       if (charAt(Math.floor(px / TILE), Math.floor(py / TILE)) !== '.') continue;
@@ -4550,7 +5112,7 @@ function drawWorld() {
 
   const pulse = 0.5 + 0.5 * Math.sin(time * 4);
   ctx.font = FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  if (floorIdx === 0) drawEvac(pulse);                   // the evac zone only exists on the ground floor
+  if (floorIdx === 0 && !level.arena) drawEvac(pulse);                   // the evac zone only exists on the ground floor
 
   ctx.drawImage(decalLayer, 0, 0);
 
@@ -4687,6 +5249,8 @@ function drawWorld() {
     else if (e.alertT > 0) { ctx.fillStyle = YELLOW; ctx.font = FONT; ctx.fillText('!', e.x, e.y - 11); }
   }
 
+  if (isPvp() && state === 'play') drawOpponent();
+
   // player
   if (player) {
     if (player.dead) {
@@ -4817,7 +5381,7 @@ function drawWorld() {
     ctx.fillStyle = p.color; ctx.fillRect(px, py, p.size, p.size);
   }
 
-  if (floorIdx === 0) drawRain();                        // it only rains outside
+  if (floorIdx === 0 && !level.arena) drawRain();                        // it only rains outside
 
   // neon light pass: added on top so it tints floors, walls and people alike, with a slight flicker
   ctx.globalCompositeOperation = 'lighter';
@@ -4886,12 +5450,15 @@ function drawHUD() {
   }
 
   // timer, map number, reminder of the controls key
-  hudText(fmtTime(missionTime), W - 8, 8, INK, 'right');
-  hudText('MAP ' + levelNum + ' ' + diffOf(level).label.toUpperCase(), W - 8, 20, YELLOW, 'right');
+  if (isPvp()) { hudText('1V1', W - 8, 8, INK, 'right'); hudText('BEST OF ' + (net.toWin * 2 - 1), W - 8, 20, YELLOW, 'right'); }
+  else {
+    hudText(fmtTime(missionTime), W - 8, 8, INK, 'right');
+    hudText('MAP ' + levelNum + ' ' + diffOf(level).label.toUpperCase(), W - 8, 20, YELLOW, 'right');
+  }
   if (floorStates.length > 1) hudText('FLOOR ' + (floorIdx + 1) + '/' + floorStates.length, W - 8, 32, CYAN, 'right');
   // top right, under the map info: the keys for the menu and the guns / cyberware menu
   let menuY = floorStates.length > 1 ? 45 : 33;
-  for (const [action, label] of [['menu', 'Menu'], ['cyberMenu', 'Guns + hacks']]) {
+  for (const [action, label] of [['menu', 'Menu'], ['cyberMenu', isPvp() ? 'Guns' : 'Guns + hacks']]) {
     hudText(label, W - 8, menuY + 1, INK, 'right');
     keyChip(W - 8 - Math.ceil(ctx.measureText(label).width) - 4, menuY, action === 'menu' ? 'Esc' : kl(action), true);
     menuY += 14;
@@ -4940,8 +5507,8 @@ function drawHUD() {
     else if (activeT > 0) cooldownBar(W - 82, y + 11, 72, activeT / cw.duration, 'ON ' + Math.ceil(activeT) + 's', '#39ff88', DARK);
     else cooldownBar(W - 82, y + 11, 72, 1 - ccd / cw.cooldown, cReady ? 'READY' : Math.ceil(ccd) + 's', cReady ? blink : PINK, cReady ? DARK : INK);
   };
-  cyberSlot(selectedCyber, 'cyber', H - 72);
-  if (selectedCyber2) cyberSlot(selectedCyber2, 'cyber2', H - 100);   // second slot sits above the first
+  if (!isPvp()) cyberSlot(selectedCyber, 'cyber', H - 72);
+  if (selectedCyber2 && !isPvp()) cyberSlot(selectedCyber2, 'cyber2', H - 100);   // second slot sits above the first
 
   hudText('Medkit x' + p.medkits, W - 8, H - 46, p.medkits > 0 ? '#5dff9b' : '#6b5a8a', 'right');
   keyChip(W - 8 - Math.ceil(ctx.measureText('Medkit x' + p.medkits).width) - 4, H - 47, kl('medkit'), true);
@@ -4956,6 +5523,10 @@ function drawHUD() {
   let line, col = INK;
   if (!hasFocus) { line = 'Click the game to get your keys back'; col = PINK; }
   else if (banner.t > 0) { line = banner.text; col = YELLOW; }
+  else if (isPvp()) {
+    line = p.dead ? 'Down. Next round in a moment' : net.live ? 'Take them out' : 'Get ready. ' + kl('cyberMenu') + ' changes guns before the round';
+    col = p.dead ? PINK : net.live ? INK : CYAN;
+  }
   else if (weaponNear()) {
     const d = weaponNear(), w = WEAPONS[d.id], have = loadout.includes(d.id);
     line = 'Hold ' + kl('interact') + (have ? ' to take its ammo' : ' to take the ' + w.name) + (w.melee || have ? '' : ' (' + d.ammo + ' +' + d.reserve + ')');
@@ -4986,7 +5557,7 @@ function drawHUD() {
   else line = 'Press ' + kl('interact') + ' to pick up the client';
   hudText(line, W / 2, H - 18, col, 'center');
 
-  drawObjectiveArrow();
+  if (isPvp()) drawPvpHud(); else drawObjectiveArrow();
 
   // crosshair (the gap grows with the gun's spread)
   const g = Math.round(2 + WEAPONS[p.weapon].spread * 22);
@@ -5099,7 +5670,7 @@ function render() {
   }
   if (player.sandy > 0) { ctx.fillStyle = 'rgba(57,255,136,0.08)'; ctx.fillRect(0, 0, W, H); }   // Sandevistan tint
 
-  if (state !== 'title') drawHUD();
+  if (state !== 'title' && state !== 'lobby') drawHUD();
   if (hackGame && state === 'play') drawHack();
 
   // digital glitch: a few rows of the screen tear sideways (random now and then, and whenever you get hit)
@@ -5157,7 +5728,7 @@ window.__game = {
   get state() { return state; }, get player() { return player; }, get client() { return client; }, get clients() { return clients; }, changeFloor,
   get floorIdx() { return floorIdx; }, get floorStates() { return floorStates; },
   get enemies() { return enemies; }, get evac() { return evac; }, get spawns() { return spawns; },
-  keys, mouse,
+  keys, mouse, net, makeArena, isPvp, openLobby, menuPick, get menuScreen() { return menuScreen; }, pvpExit,
 };
 })();
 </script>
