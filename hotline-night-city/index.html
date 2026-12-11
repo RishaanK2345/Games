@@ -99,18 +99,101 @@
   #o-choices kbd { font: inherit; background: var(--yellow); color: #0d0221; padding: 0 0.3em; margin-right: 0.5em; }
   #o-choices button:hover kbd, #o-choices button:focus-visible kbd { background: #0d0221; color: var(--yellow); }
   #o-choices small { font-size: 0.75em; opacity: 0.85; }
+  /* ---------- 1v1 screens ---------- */
+  #o-choices.pvp-mode { display: block; max-width: none; }
+  .pvp { display: flex; flex-direction: column; align-items: center; gap: 0.9em; width: 56em; max-width: 100%; }
+  #o-choices.pvp-mode button { font: inherit; cursor: pointer; width: auto; text-align: center; line-height: 1.4; border: 0; background: none; color: var(--ink); padding: 0; }
+  #o-choices.pvp-mode button:hover, #o-choices.pvp-mode button:focus-visible { background: none; color: var(--ink); }
+  #overlay.pvp-screen { gap: 0.8em; }
+  #overlay.pvp-screen h1 { font-size: 2.2em; }
+  .pvp button:focus-visible, .pvp input:focus-visible { outline: 0.125em solid var(--yellow); outline-offset: 0.2em; }
+  .pvp input {
+    font: inherit; color: var(--ink); background: rgba(13, 2, 33, 0.85); border: 0.125em solid rgba(247, 243, 255, 0.35);
+    padding: 0.7em 0.8em;
+  }
+  .pvp input:focus { border-color: var(--yellow); outline: none; }
+  .pvp-name { display: flex; align-items: center; gap: 0.9em; font-size: 0.875em; }
+  .pvp-name input { width: 14em; }
+  .pvp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2em; width: 100%; }
+  .pvp-card {
+    display: flex; flex-direction: column; gap: 0.7em; align-items: flex-start; text-align: left;
+    padding: 1.1em 1.2em; background: rgba(7, 3, 15, 0.82); border-left: 0.25em solid var(--cyan);
+  }
+  .pvp-card.join { border-left-color: #ff4d6d; }
+  .pvp-card h3 { margin: 0; font-size: 1.15em; font-weight: 400; color: var(--ink); }
+  .pvp-card p { margin: 0; font-size: 0.75em; line-height: 1.7; opacity: 0.8; }
+  #o-choices.pvp-mode .pvp-go {
+    color: #0d0221; background: var(--yellow); border: 0; padding: 0.75em 1.2em; margin-top: auto;
+  }
+  #o-choices.pvp-mode .pvp-go:hover { background: #fffbb0; }
+  .pvp-joinrow { display: flex; gap: 0.6em; margin-top: auto; }
+  .pvp-joinrow input { width: 6.2em; text-align: center; letter-spacing: 0.3em; text-transform: uppercase; font-size: 1.15em; padding: 0.55em 0.4em; }
+  #o-choices.pvp-mode .pvp-quiet { color: var(--ink); background: none; border: 0; padding: 0.4em 0.2em; opacity: 0.7; text-decoration: underline; text-underline-offset: 0.3em; font-size: 0.875em; }
+  #o-choices.pvp-mode .pvp-quiet:hover { opacity: 1; color: var(--yellow); }
+  .pvp-status { margin: 0; font-size: 0.75em; line-height: 1.7; max-width: 46em; }
+  .pvp-status.wait { color: var(--yellow); }
+  .pvp-status.bad { color: #ff4d6d; }
+  .pvp-foot { display: flex; align-items: center; justify-content: space-between; gap: 1em; width: 100%; }
+  .pvp-loadout { display: flex; align-items: center; gap: 0.7em; font-size: 0.8em; flex-wrap: wrap; justify-content: center; }
+  .pvp-loadout .lbl { opacity: 0.6; }
+  .pvp-loadout .gun { padding: 0.45em 0.7em; background: rgba(5, 217, 232, 0.12); border: 0.125em solid rgba(5, 217, 232, 0.45); }
+  .pvp-loadout kbd { font: inherit; color: #0d0221; background: var(--cyan); padding: 0 0.3em; margin-right: 0.5em; }
+  /* the room code: four big tiles, the one thing you read out to your friend */
+  .pvp-code { display: flex; align-items: center; gap: 1.2em; }
+  .pvp-tiles { display: flex; gap: 0.45em; user-select: text; -webkit-user-select: text; }
+  .pvp-tiles span {
+    width: 1.5em; padding: 0.2em 0; font-size: 2.6em; line-height: 1; color: var(--yellow); text-align: center;
+    background: rgba(7, 3, 15, 0.9); border: 0.04em solid rgba(249, 248, 113, 0.6); border-bottom-width: 0.12em;
+    text-shadow: 0.06em 0.06em 0 var(--pink);
+  }
+  .pvp-vs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1em; width: 100%; }
+  .pvp-vs .vs { font-size: 1.1em; color: var(--ink); opacity: 0.55; }
+  .pvp-fighter {
+    display: flex; flex-direction: column; gap: 0.35em; padding: 0.65em 1em; text-align: left;
+    background: rgba(7, 3, 15, 0.82); border: 0.125em solid var(--cyan);
+  }
+  .pvp-fighter.them { border-color: #ff4d6d; text-align: right; align-items: flex-end; }
+  .pvp-fighter.empty { border-style: dashed; opacity: 0.6; }
+  .pvp-fighter .who { font-size: 0.7em; opacity: 0.65; }
+  .pvp-fighter.me .who { color: var(--cyan); opacity: 1; }
+  .pvp-fighter.them .who { color: #ff4d6d; opacity: 1; }
+  .pvp-fighter strong { font-weight: 400; font-size: 1.25em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .pvp-fighter .state { font-size: 0.75em; opacity: 0.6; }
+  .pvp-fighter .state.on { color: #39ff88; opacity: 1; }
+  .pvp-fighter .state.on::before { content: ''; display: inline-block; width: 0.6em; height: 0.6em; margin-right: 0.5em; background: #39ff88; }
+  #o-choices.pvp-mode .pvp-ready {
+    min-width: 18em; padding: 0.8em 1.6em; font-size: 1.15em; color: #0d0221; background: var(--yellow); border: 0;
+    box-shadow: 0.3em 0.3em 0 var(--pink);
+  }
+  #o-choices.pvp-mode .pvp-ready:hover:not(:disabled):not(.on) { background: #fffbb0; }
+  #o-choices.pvp-mode .pvp-ready.on { color: #39ff88; background: rgba(57, 255, 136, 0.12); outline: 0.125em solid #39ff88; box-shadow: none; }
+  #o-choices.pvp-mode .pvp-ready:disabled { opacity: 0.35; cursor: not-allowed; box-shadow: none; }
+  .pvp-hint { margin: -0.3em 0 0; font-size: 0.75em; color: var(--ink); opacity: 0.75; }
+  .pvp-score { display: flex; align-items: center; gap: 0.4em; font-size: 3.2em; line-height: 1; }
+  .pvp-score .me { color: var(--cyan); }
+  .pvp-score .them { color: #ff4d6d; }
+  .pvp-score .dash { opacity: 0.5; }
+  #cyber .pvp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.8em; }
+  #cyber .pvp-head h2 { margin: 0; }
+  #cyber .done { font: inherit; color: #0d0221; background: var(--yellow); border: 0; padding: 0.6em 1.4em; cursor: pointer; }
+  #cyber .done:hover { background: #fffbb0; }
+  @media (prefers-reduced-motion: no-preference) {
+    .pvp-tiles.fresh span { animation: tileIn 0.35s steps(4, end) both; }
+    .pvp-tiles span:nth-child(2) { animation-delay: 0.06s; } .pvp-tiles span:nth-child(3) { animation-delay: 0.12s; } .pvp-tiles span:nth-child(4) { animation-delay: 0.18s; }
+    @keyframes tileIn { from { opacity: 0; transform: translateY(-0.2em); } }
+  }
   #o-choices.compact { gap: 0.6em; max-width: 64em; }
   #o-choices.compact button { width: 11.4em; padding: 0.6em 0.8em; line-height: 1.45; }
   #o-choices.compact strong { font-size: 1.1em; margin-bottom: 0.3em; }
   #o-choices.compact .back { width: auto; padding: 0.5em; }
-  #o-choices .pvp-row { flex-basis: 100%; text-align: center; }
+  #o-choices.pvp-mode .pvp-row { flex-basis: 100%; text-align: center; }
   #o-choices input {
     font: inherit; color: var(--ink); background: rgba(13, 2, 33, 0.8); border: 0.125em solid var(--cyan); padding: 0.6em 0.8em; margin-left: 0.6em; width: 12em;
   }
   #o-choices input:focus { outline: none; border-color: var(--yellow); }
-  #o-choices .pvp-join { display: flex; gap: 0.6em; align-items: stretch; }
-  #o-choices .pvp-join input { width: 6em; margin: 0; text-align: center; letter-spacing: 0.25em; text-transform: uppercase; font-size: 1.2em; }
-  #o-choices .pvp-join button { width: 8em; }
+  #o-choices.pvp-mode .pvp-join { display: flex; gap: 0.6em; align-items: stretch; }
+  #o-choices.pvp-mode .pvp-join input { width: 6em; margin: 0; text-align: center; letter-spacing: 0.25em; text-transform: uppercase; font-size: 1.2em; }
+  #o-choices.pvp-mode .pvp-join button { width: 8em; }
   #o-choices .back { flex-basis: 100%; width: auto; text-align: center; border-color: rgba(247, 243, 255, 0.4); }
   @media (prefers-reduced-motion: no-preference) {
     #o-hint { animation: blink 1.1s steps(2, jump-none) infinite; }
@@ -450,7 +533,9 @@ const BOSS = {
 };
 // the 1v1 arena's rules: not a pickable difficulty, so it lives outside DIFFICULTY
 const PVP_RULES = { label: '1v1', blurb: '', randomGuns: false, finiteAmmo: false, criticalChance: 0, enemiesPerRoom: [0], floorChances: [1, 0, 0], backup: [0, 0] };
-const diffOf = lv => (lv && lv.pvp ? PVP_RULES : DIFFICULTY[lv && lv.diff] || DIFFICULTY.medium);
+/** True on any 1v1 screen: the arena itself, the lobby and the match-end screen. */
+function pvpUI() { return !!(level && level.pvp) || state === 'lobby' || state === 'pvpEnd'; }
+const diffOf = lv => (lv && (lv.pvp || (lv === level && pvpUI())) ? PVP_RULES : DIFFICULTY[lv && lv.diff] || DIFFICULTY.medium);
 
 /* Security cameras. One sits in a corner of some rooms and sweeps back and forth. If you stay in its cone for notice
    seconds, the few enemies nearest you are told where you are (again every repeat seconds while it still sees you).
@@ -1366,7 +1451,8 @@ window.addEventListener('keydown', e => {
     return;
   }
   if ((state === 'lobby' || state === 'pvpEnd') && !pauseOpen) {     // 1v1 screens: only Esc does anything here
-    if (e.code === 'Escape') { e.preventDefault(); if (cyberOpen) toggleCyber(false); else if (state === 'lobby') pvpExit(); }
+    if (e.code === 'Escape') { e.preventDefault(); if (cyberOpen) { if (gunPick !== null) { gunPick = null; renderCyber(); } else toggleCyber(false); } else if (state === 'lobby') pvpExit(); }
+    else if (actionFor(e.code) === 'cyberMenu') { e.preventDefault(); if (cyberOpen) toggleCyber(false); else { cyberTab = 'guns'; toggleCyber(true); } }
     return;
   }
   if (state === 'title' && menuScreen && !bindsOpen && !cyberOpen && !pauseOpen) {   // main menu and the single player menu
@@ -1850,7 +1936,7 @@ function showOverlay(title, body, hint, choices) {
   oTitle.textContent = title; oBody.innerHTML = body; oHint.textContent = hint;
   oChoices.innerHTML = choices || '';
   if (choices) oChoices.classList.add('show'); else oChoices.classList.remove('show');
-  oChoices.classList.remove('compact');
+  oChoices.classList.remove('compact', 'pvp-mode'); overlay.classList.remove('pvp-screen'); oBody.style.display = ''; oHint.style.display = '';
   overlay.classList.add('show');
 }
 function hideOverlay() { overlay.classList.remove('show'); }
@@ -2019,9 +2105,12 @@ function renderCyber() {
   const locked = loadoutLocked();
   const lock = locked ? '<p class="lock">Locked. Stand in the evac zone to change weapons or cyberware.</p>' : '';
   if (locked) cyberEl.classList.add('locked'); else cyberEl.classList.remove('locked');
-  if (isPvp() || state === 'lobby' || state === 'pvpEnd') {   // 1v1: guns only
+  if (pvpUI()) {                                           // 1v1: guns only, with a clear way out
     cyberTab = 'guns';
-    cyberEl.innerHTML = (locked ? '<p class="lock">Locked while the round is on. Change guns during the countdown.</p>' : '<p class="sub">1v1: guns only. Mantis blades count as cyberware, so they are out.</p>') + gunsTabHtml();
+    cyberEl.innerHTML = '<div class="pvp-head"><h2>Your guns for 1v1</h2><button type="button" class="done" data-close>Done</button></div>' +
+      (locked ? '<p class="lock">Locked while the round is on. Change guns during the countdown.</p>'
+              : '<p class="sub">Pick a gun for each slot. Mantis blades count as cyberware, so they are not allowed. Ammo is unlimited.</p>') +
+      gunsTabHtml();
     return;
   }
   if (cyberTab === 'guns') { cyberEl.innerHTML = tabs + lock + gunsTabHtml(); return; }
@@ -2054,6 +2143,11 @@ function gunsTabHtml() {
   if (gunPick !== null) return gunChartHtml(gunPick);
   const cap = id => (WEAPONS[id].melee ? 'melee' : WEAPONS[id].mag + ' rd');
   const D = diffOf(level);
+  if (pvpUI()) return '<div class="slots">' + loadout.map((cur, i) =>
+      '<div class="slot"><span><kbd>' + kl('slot' + (i + 1)) + '</kbd>Slot ' + (i + 1) + '</span>' +
+      '<span class="gunname">' + WEAPONS[cur].name + '<span class="note">' + cap(cur) + ', ' + (PVP.dmg[cur] >= 8 ? 'kills in one hit' : 'hit does ' + PVP.dmg[cur] + ' of 8') + '</span></span>' +
+      '<button type="button" class="pick" data-pick="' + i + '">Change</button></div>').join('') +
+    '</div><p class="foot">Esc, ' + kl('cyberMenu') + ' or Done closes this.</p>';
   return '<p class="sub">' + (D.randomGuns ? 'Hard map: your three guns are rolled at random and cannot be changed here. Take weapons off the dead instead.'
                                            : 'You keep the guns you pick here.') +
     (D.finiteAmmo ? ' Ammo is limited on this map: hold ' + kl('interact') + ' on a dropped weapon to swap.' : ' Ammo is unlimited on this map.') + '</p>' +
@@ -2061,7 +2155,7 @@ function gunsTabHtml() {
       '<div class="slot"><span><kbd>' + kl('slot' + (i + 1)) + '</kbd>Slot ' + (i + 1) + '</span>' +
       '<span class="gunname">' + WEAPONS[cur].name + '<span class="note">' + cap(cur) + '</span></span>' +
       (D.randomGuns ? '<span class="note">random</span>' : '<button type="button" class="pick" data-pick="' + i + '">Change</button>') + '</div>').join('') +
-    '</div><p class="foot">Paused. Left/right switches tab. ' + kl('cyberMenu') + ' closes.</p>';
+    '</div><p class="foot">' + (pvpUI() ? 'Esc, ' + kl('cyberMenu') + ' or Done closes this.' : 'Paused. Left/right switches tab. ' + kl('cyberMenu') + ' closes.') + '</p>';
 }
 
 /** The numbers shown for one weapon in the chart, worked out from its WEAPONS entry. */
@@ -2173,10 +2267,15 @@ function toggleCyber(force) {
   cyberOpen = force === undefined ? !cyberOpen : force;
   gunPick = null;
   if (cyberOpen) { toggleBinds(false); renderCyber(); cyberEl.classList.add('show'); }
-  else cyberEl.classList.remove('show');
+  else {
+    cyberEl.classList.remove('show');
+    if (state === 'lobby') renderLobby();                  // show the new guns on the 1v1 screen
+    else if (state === 'pvpEnd') renderMatchEnd();
+  }
 }
 
 cyberEl.addEventListener('click', e => {
+  if (e.target.closest('[data-close]')) { toggleCyber(false); return; }
   const opt = e.target.closest('[data-cyber]');
   if (opt) { toggleCyberCard(opt.dataset.cyber); return; }
   const two = e.target.closest('[data-cyber2]');
@@ -4166,6 +4265,7 @@ function openLobby() {
   pickingDiff = false; pickerReturn = null; mouse.down = false; hackGame = null;
   if (!isPvp()) net.soloLevel = level;
   state = 'lobby';
+  loadout = pvpLoadout();                                  // your own picks, never the random guns of a hard map
   toggleBinds(false); toggleCyber(false); togglePause(false);
   renderLobby();
   if (!net.ws) netConnect();
@@ -4174,29 +4274,59 @@ function openLobby() {
 function renderLobby() {
   if (state !== 'lobby') return;
   const inRoom = !!net.code, me = net.you, them = 1 - me;
-  const status = net.status === 'connecting' ? '<br><br><span style="color:var(--yellow)">Connecting to the server... (a sleeping server can take up to a minute)</span>'
-               : net.err ? '<br><br><span style="color:var(--pink)">' + escHtml(net.err) + '</span>' : '';
-  const rules = 'Best of 5 against a friend online. A new arena every round. Your guns and grenades, one medkit a round, no cyberware.';
+  const status = net.status === 'connecting'
+    ? '<p class="pvp-status wait">Connecting to the server. If nobody has played for a while it takes up to a minute to wake up.</p>'
+    : net.err ? '<p class="pvp-status bad">' + escHtml(net.err) + '</p>' : '';
   if (!inRoom) {
-    showOverlay('1v1 Online', rules + status, 'Make a room and send your friend the code, or type theirs to join.',
-      '<div class="pvp-row"><label>Your name <input id="pvp-name" maxlength="16" autocomplete="off" spellcheck="false" value="' + escHtml(pvpName()) + '" placeholder="Medic"></label></div>' +
-      '<button type="button" data-net="create"><strong>Create room</strong><small>Get a code to send</small></button>' +
-      '<div class="pvp-join"><input id="pvp-code" maxlength="4" autocomplete="off" spellcheck="false" placeholder="CODE" value="' + escHtml(net.codeDraft) + '">' +
-      '<button type="button" data-net="join"><strong>Join</strong><small>Type the code</small></button></div>' +
-      '<button type="button" data-net="guns"><strong>Pick guns</strong><small>' + escHtml(pvpLoadout().map(id => WEAPONS[id].short || WEAPONS[id].name).join(', ')) + '</small></button>' +
-      '<button type="button" class="back" data-net="exit">Back to the main menu</button>');
+    pvpScreen('1v1 Online', 'Best of 5 against a friend. New arena every round. Guns and grenades, one medkit a round, no cyberware.',
+      '<label class="pvp-name">Your name<input id="pvp-name" maxlength="16" autocomplete="off" spellcheck="false" value="' + escHtml(pvpName()) + '" placeholder="Medic"></label>' +
+      '<div class="pvp-pair">' +
+        '<section class="pvp-card host"><h3>Host a match</h3><p>Make a room, then send your friend the code it gives you.</p>' +
+          '<button type="button" class="pvp-go" data-net="create">Create room</button></section>' +
+        '<section class="pvp-card join"><h3>Join a friend</h3><p>Type the 4-letter code your friend sent you.</p>' +
+          '<div class="pvp-joinrow"><input id="pvp-code" maxlength="4" autocomplete="off" spellcheck="false" placeholder="ABCD" value="' + escHtml(net.codeDraft) + '" aria-label="Room code">' +
+          '<button type="button" class="pvp-go" data-net="join">Join</button></div></section>' +
+      '</div>' + status + '<div class="pvp-foot">' + loadoutStrip() + '<button type="button" class="pvp-quiet" data-net="exit">Back to main menu</button></div>');
     return;
   }
-  const who = i => net.names[i] ? escHtml(net.names[i]) + (net.ready[i] ? ' <span style="color:#39ff88">READY</span>' : ' <span style="opacity:.6">not ready</span>') : '<span style="opacity:.6">waiting for a player...</span>';
-  showOverlay('1v1 Online',
-    'Room code <b style="font-size:1.6em;letter-spacing:.2em;color:var(--yellow)">' + escHtml(net.code) + '</b><br>Send it to your friend. They pick 1v1 Online, type it and press Join.<br><br>' +
-    'You: ' + who(me) + '<br>Them: ' + who(them) + status,
-    net.names[them] ? 'The match starts when you are both ready.' : 'Waiting for your friend to join.',
-    '<button type="button" data-net="ready"><strong>' + (net.ready[me] ? 'Not ready' : 'Ready') + '</strong><small>' + (net.ready[me] ? 'Wait, not yet' : 'Start when they are ready too') + '</small></button>' +
-    '<button type="button" data-net="guns"><strong>Pick guns</strong><small>' + escHtml(pvpLoadout().map(id => WEAPONS[id].short || WEAPONS[id].name).join(', ')) + '</small></button>' +
-    '<button type="button" class="back" data-net="exit">Leave room</button>');
+  const full = !!net.names[them], bothReady = full && net.ready[0] && net.ready[1];
+  const fresh = net.shownCode !== net.code; net.shownCode = net.code;
+  const tiles = net.code.split('').map(c => '<span>' + escHtml(c) + '</span>').join('');
+  const hint = !full ? 'Waiting for your friend to join with this code.'
+             : net.ready[me] && !net.ready[them] ? 'Waiting for ' + escHtml(net.names[them]) + ' to press Ready.'
+             : !net.ready[me] && net.ready[them] ? escHtml(net.names[them]) + ' is ready. Press Ready to start.'
+             : bothReady ? 'Starting...' : 'Press Ready when you are set. The match starts when you both are.';
+  pvpScreen('1v1 Online', null,
+    '<div class="pvp-code"><div class="pvp-tiles' + (fresh ? ' fresh' : '') + '" aria-label="Room code ' + escHtml(net.code) + '">' + tiles + '</div>' +
+      '<button type="button" class="pvp-quiet" data-net="copy">' + (net.copied ? 'Copied' : 'Copy code') + '</button></div>' +
+    faceOff(i => net.ready[i] ? 'Ready' : 'Not ready', i => net.ready[i]) +
+    '<button type="button" class="pvp-ready' + (net.ready[me] ? ' on' : '') + '" data-net="ready"' + (full ? '' : ' disabled') + '>' + (net.ready[me] ? 'Ready. Click to cancel' : 'Ready') + '</button>' +
+    '<p class="pvp-hint">' + hint + '</p>' + status + '<div class="pvp-foot">' + loadoutStrip() + '<button type="button" class="pvp-quiet" data-net="exit">Leave room</button></div>');
 }
 
+/** Shared frame for the 1v1 screens: title, an optional line under it, then the content. Uses the overlay. */
+function pvpScreen(title, lead, html) {
+  showOverlay(title, lead || '', '', '<div class="pvp">' + html + '</div>');
+  oChoices.classList.add('pvp-mode'); overlay.classList.add('pvp-screen');
+  if (!lead) oBody.style.display = 'none'; else oBody.style.display = '';
+  oHint.style.display = 'none';
+}
+
+/** You on the left in cyan, them on the right in red. */
+function faceOff(statusText, statusOn) {
+  const me = net.you, them = 1 - me;
+  const card = (i, who, cls) => '<div class="pvp-fighter ' + cls + (net.names[i] ? '' : ' empty') + '"><span class="who">' + who + '</span>' +
+    '<strong>' + (net.names[i] ? escHtml(net.names[i]) : 'Open slot') + '</strong>' +
+    (net.names[i] ? '<span class="state' + (statusOn(i) ? ' on' : '') + '">' + statusText(i) + '</span>' : '<span class="state">Waiting for a player</span>') + '</div>';
+  return '<div class="pvp-vs">' + card(me, 'You', 'me') + '<span class="vs">vs</span>' + card(them, 'Opponent', 'them') + '</div>';
+}
+
+/** The three guns you will bring, with a button to change them. */
+function loadoutStrip() {
+  return '<div class="pvp-loadout"><span class="lbl">Your guns</span>' +
+    pvpLoadout().map((id, i) => '<span class="gun"><kbd>' + kl('slot' + (i + 1)) + '</kbd>' + escHtml(WEAPONS[id].short || WEAPONS[id].name) + '</span>').join('') +
+    '<button type="button" class="pvp-quiet" data-net="guns">Change guns</button></div>';
+}
 function showMatchEnd() {
   state = 'pvpEnd'; net.live = false; mouse.down = false;
   togglePause(false); toggleCyber(false); toggleBinds(false);
@@ -4205,16 +4335,14 @@ function showMatchEnd() {
 function renderMatchEnd() {
   if (state !== 'pvpEnd') return;
   const me = net.you, them = 1 - me, won = net.lastWinner === me;
-  const nm = i => escHtml(net.names[i] || 'Medic');
-  const rd = i => net.ready[i] ? ' <span style="color:#39ff88">ready for a rematch</span>' : '';
-  showOverlay(won ? 'You won' : 'You lost',
-    '<b>' + nm(me) + '</b> ' + net.scores[me] + ' : ' + net.scores[them] + ' <b>' + nm(them) + '</b><br><br>You' + rd(me) + '<br>' + nm(them) + rd(them),
-    'Rematch starts when you both press Rematch.',
-    '<button type="button" data-net="ready"><strong>' + (net.ready[me] ? 'Cancel rematch' : 'Rematch') + '</strong><small>Same room, new arenas</small></button>' +
-    '<button type="button" data-net="guns"><strong>Pick guns</strong><small>' + escHtml(pvpLoadout().map(id => WEAPONS[id].short || WEAPONS[id].name).join(', ')) + '</small></button>' +
-    '<button type="button" class="back" data-net="exit">Leave</button>');
+  const otherLeft = !net.names[them];
+  pvpScreen(won ? 'You won the match' : 'You lost the match', null,
+    '<div class="pvp-score ' + (won ? 'won' : 'lost') + '"><span class="me">' + net.scores[me] + '</span><span class="dash">:</span><span class="them">' + net.scores[them] + '</span></div>' +
+    faceOff(i => net.ready[i] ? 'Wants a rematch' : 'Deciding', i => net.ready[i]) +
+    '<button type="button" class="pvp-ready' + (net.ready[me] ? ' on' : '') + '" data-net="ready"' + (otherLeft ? ' disabled' : '') + '>' + (net.ready[me] ? 'Rematch asked. Click to cancel' : 'Rematch') + '</button>' +
+    '<p class="pvp-hint">' + (otherLeft ? 'Your opponent left.' : net.ready[me] && !net.ready[them] ? 'Waiting for ' + escHtml(net.names[them]) + ' to accept.' : net.ready[them] && !net.ready[me] ? escHtml(net.names[them]) + ' wants a rematch.' : 'Same room, new arenas, score back to 0.') + '</p>' +
+    '<div class="pvp-foot">' + loadoutStrip() + '<button type="button" class="pvp-quiet" data-net="exit">Leave</button></div>');
 }
-
 /** Back to the lobby screen in the same room (the other player left, or the connection dropped). */
 function pvpToLobby(msg) {
   net.live = false; net.phase = 'lobby'; net.opp = null; net.roundMsg = null; hackGame = null; mouse.down = false;
@@ -4257,6 +4385,9 @@ function netButton(what) {
   else if (what === 'ready') netSend({ t: 'ready', on: !net.ready[net.you] });
   else if (what === 'guns') { cyberTab = 'guns'; toggleCyber(true); }
   else if (what === 'exit') pvpExit();
+  else if (what === 'copy') {
+    try { navigator.clipboard.writeText(net.code).then(() => { net.copied = true; renderLobby(); setTimeout(() => { net.copied = false; renderLobby(); }, 1500); }, () => {}); } catch (err) { /* no clipboard: they can read it off the screen */ }
+  }
   Sound.click();
 }
 
@@ -5670,7 +5801,7 @@ function render() {
   }
   if (player.sandy > 0) { ctx.fillStyle = 'rgba(57,255,136,0.08)'; ctx.fillRect(0, 0, W, H); }   // Sandevistan tint
 
-  if (state !== 'title' && state !== 'lobby') drawHUD();
+  if (state !== 'title' && state !== 'lobby' && state !== 'pvpEnd') drawHUD();
   if (hackGame && state === 'play') drawHack();
 
   // digital glitch: a few rows of the screen tear sideways (random now and then, and whenever you get hit)
