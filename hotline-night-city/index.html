@@ -3978,8 +3978,8 @@ const PVP = {
   interpDelay: 0.1,          // the other player is drawn this far in the past, so their movement is smooth
   // damage per hit against the other player (8 health). Blades and the railgun kill in one.
   // Fractions add up across hits (an AR needs 6 hits, 1.5 each). Nothing kills from full health in one hit:
-  // shotgun is per pellet (a point-blank blast lands about 4), the railgun takes two, the katana two slashes.
-  dmg: { pistol: 1.5, dual: 0.6, smg: 0.6, ar: 1.5, lmg: 0.75, shotgun: 0.5, sniper: 5, knives: 3, katana: 4, mantis: 4 },
+  // shotgun is per pellet (a point-blank blast lands about 4), the railgun does half, the katana two slashes.
+  dmg: { pistol: 1.5, dual: 0.6, smg: 0.6, ar: 1.5, lmg: 0.75, shotgun: 0.5, sniper: 4, knives: 3, katana: 4, mantis: 4 },
   grenade: { max: 5, min: 2 },   // grenade damage at the center and at the edge of the blast
   swapFor: ['ar', 'smg', 'shotgun', 'lmg', 'dual', 'katana', 'knives', 'sniper'],   // what replaces cyberware weapons in your loadout
   nameKey: 'flatline.pvpName',
