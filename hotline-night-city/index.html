@@ -1980,6 +1980,15 @@ function menuPick(what) {
   else if (DIFFICULTY[what]) { newLevel(what); startMission(); }
 }
 
+/** Ends the run and goes back to the main menu. The map is kept: Continue starts it again. */
+function toMainMenu() {
+  pickingDiff = false; hackGame = null; mouse.down = false;
+  toggleBinds(false); toggleCyber(false);
+  if (player && player.chargeStop) { player.charge = 0; player.chargeStop(); }
+  state = 'title';
+  showTitle();
+}
+
 /** Starts or instantly restarts the mission. Bound to 9 and the title click. */
 function startMission() {
   Sound.init();
@@ -2006,8 +2015,8 @@ function renderPause() {
     pauseEl.innerHTML = '<h2>1v1</h2><button type="button" class="main" data-p="resume">Back to the fight</button>' +
       slider('musicVol', 'Music') + slider('sfxVol', 'Effects') +
       '<div class="row"><button type="button" data-p="mute">' + (Sound.muted ? 'Unmute all' : 'Mute all') + '</button>' +
-      '<button type="button" data-p="controls">Controls</button><button type="button" data-p="pvpleave">Leave match</button></div>' +
-      '<p class="foot">The match keeps going while this is open.</p>';
+      '<button type="button" data-p="controls">Controls</button><button type="button" data-p="pvpleave">Main menu</button></div>' +
+      '<p class="foot">The match keeps going while this is open. Main menu leaves the match.</p>';
     return;
   }
   pauseEl.innerHTML = '<h2>' + (inRun ? 'Paused' : 'Menu') + '</h2><button type="button" class="main" data-p="resume">' + (inRun ? 'Resume' : 'Back') + '</button>' +
@@ -2015,7 +2024,7 @@ function renderPause() {
     '<div class="row"><button type="button" data-p="mute">' + (Sound.muted ? 'Unmute all' : 'Mute all') + '</button>' +
     '<button type="button" data-p="controls">Controls</button>' +
     (state === 'win' ? '' : '<button type="button" data-p="respawn">Respawn</button>') +
-    '<button type="button" data-p="newmap">New map</button></div><p class="foot">Esc ' + (inRun ? 'resumes' : 'closes') + '.</p>';
+    '<button type="button" data-p="newmap">New map</button><button type="button" data-p="mainmenu">Main menu</button></div><p class="foot">Esc ' + (inRun ? 'resumes' : 'closes') + '.</p>';
 }
 function togglePause(force) {
   pauseOpen = force === undefined ? !pauseOpen : force;
@@ -2038,6 +2047,7 @@ pauseEl.addEventListener('click', e => {
   else if (what === 'respawn') { togglePause(false); startMission(); }
   else if (what === 'newmap') { togglePause(false); nextMap(); }
   else if (what === 'pvpleave') { togglePause(false); pvpExit(); }
+  else if (what === 'mainmenu') { togglePause(false); toMainMenu(); }
 });
 try { const v = JSON.parse(localStorage.getItem('flatline.volume')); if (v) { Sound.musicVol = clamp(+v.musicVol, 0, 1); Sound.sfxVol = clamp(+v.sfxVol, 0, 1); } } catch (err) { /* fine */ }
 
@@ -2145,7 +2155,7 @@ function gunsTabHtml() {
   const D = diffOf(level);
   if (pvpUI()) return '<div class="slots">' + loadout.map((cur, i) =>
       '<div class="slot"><span><kbd>' + kl('slot' + (i + 1)) + '</kbd>Slot ' + (i + 1) + '</span>' +
-      '<span class="gunname">' + WEAPONS[cur].name + '<span class="note">' + cap(cur) + ', ' + (PVP.dmg[cur] >= 8 ? 'kills in one hit' : 'hit does ' + PVP.dmg[cur] + ' of 8') + '</span></span>' +
+      '<span class="gunname">' + WEAPONS[cur].name + '<span class="note">' + cap(cur) + ', ' + pvpKillText(cur) + '</span></span>' +
       '<button type="button" class="pick" data-pick="' + i + '">Change</button></div>').join('') +
     '</div><p class="foot">Esc, ' + kl('cyberMenu') + ' or Done closes this.</p>';
   return '<p class="sub">' + (D.randomGuns ? 'Hard map: your three guns are rolled at random and cannot be changed here. Take weapons off the dead instead.'
@@ -3967,8 +3977,10 @@ const PVP = {
   sendRate: 20,              // position updates a second
   interpDelay: 0.1,          // the other player is drawn this far in the past, so their movement is smooth
   // damage per hit against the other player (8 health). Blades and the railgun kill in one.
-  dmg: { pistol: 2, dual: 1, smg: 1, ar: 2, lmg: 1, shotgun: 1, sniper: 8, knives: 4, katana: 8, mantis: 8 },
-  grenade: { max: 6, min: 2 },   // grenade damage at the center and at the edge of the blast
+  // Fractions add up across hits (an AR needs 6 hits, 1.5 each). Nothing kills from full health in one hit:
+  // shotgun is per pellet (a point-blank blast lands about 4), the railgun takes two, the katana two slashes.
+  dmg: { pistol: 1.5, dual: 0.6, smg: 0.6, ar: 1.5, lmg: 0.75, shotgun: 0.5, sniper: 5, knives: 3, katana: 4, mantis: 4 },
+  grenade: { max: 5, min: 2 },   // grenade damage at the center and at the edge of the blast
   swapFor: ['ar', 'smg', 'shotgun', 'lmg', 'dual', 'katana', 'knives', 'sniper'],   // what replaces cyberware weapons in your loadout
   nameKey: 'flatline.pvpName',
 };
@@ -3983,6 +3995,13 @@ const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':
 function pvpName() {
   if (net.nameDraft !== null) return net.nameDraft;
   try { return localStorage.getItem(PVP.nameKey) || ''; } catch (err) { return ''; }
+}
+
+/** How many hits a weapon needs to take someone from full health in 1v1, for the guns menu. */
+function pvpKillText(id) {
+  const d = PVP.dmg[id] || 1, n = Math.ceil(CFG.player.hp / d - 1e-6);
+  if (id === 'shotgun') return 'about 2 close blasts to kill';
+  return n <= 1 ? 'kills in 1 hit' : 'kills in ' + n + ' ' + (WEAPONS[id].melee ? 'slashes' : 'hits');
 }
 
 /** Your loadout for a round: your own picks, with cyberware weapons (mantis blades) swapped for plain ones. */
@@ -4197,7 +4216,12 @@ function netTick(dt) {
   const o = net.opp;
   o.flash -= dt; o.muzzle -= dt; o.slash -= dt;
   if (net.phase === 'countdown') net.countdown = Math.max(0, net.countdown - dt);
-  if (net.hitAcc > 0) { if (net.live) netSend({ t: 'hit', dmg: Math.min(8, Math.round(net.hitAcc)) }); net.hitAcc = 0; }
+  if (net.hitAcc >= 1) {                                   // whole points go out now; the fraction waits for the next hit
+    const whole = Math.min(8, Math.floor(net.hitAcc + 1e-6));
+    if (net.live) netSend({ t: 'hit', dmg: whole });
+    net.hitAcc = Math.max(0, net.hitAcc - whole);
+  }
+  if (!net.live) net.hitAcc = 0;
   net.sendT -= dt;
   if (net.sendT <= 0) {
     net.sendT = 1 / PVP.sendRate;
@@ -5859,7 +5883,7 @@ window.__game = {
   get state() { return state; }, get player() { return player; }, get client() { return client; }, get clients() { return clients; }, changeFloor,
   get floorIdx() { return floorIdx; }, get floorStates() { return floorStates; },
   get enemies() { return enemies; }, get evac() { return evac; }, get spawns() { return spawns; },
-  keys, mouse, net, makeArena, isPvp, openLobby, menuPick, get menuScreen() { return menuScreen; }, pvpExit,
+  keys, mouse, pvpBulletHit, net, makeArena, isPvp, openLobby, menuPick, get menuScreen() { return menuScreen; }, pvpExit,
 };
 })();
 </script>
