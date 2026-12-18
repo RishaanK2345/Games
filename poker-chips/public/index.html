@@ -78,7 +78,7 @@ label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
 .bd.d{background:#fff;color:#000;border-color:#fff}
 .bd.sb{background:#1a1030;color:var(--purple);border-color:var(--purple)}
 .bd.bb{background:var(--purple);color:#fff;border-color:var(--purple)}
-.bet{position:absolute;transform:translate(-50%,-50%);font-family:"Chakra Petch",sans-serif;font-size:15px;background:#000;border:1px solid var(--purple);color:#e9d5ff;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.bet{position:absolute;transform:translate(-50%,-50%);font-family:"Chakra Petch",sans-serif;font-size:14px;white-space:nowrap}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:12px}
 .who{font-size:22px;font-weight:800;margin-bottom:8px}
 .who span{color:var(--cyan)}
@@ -96,6 +96,21 @@ label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
 .potpick{margin-bottom:12px}
 .potpick .row button.on{background:var(--cyan);color:#041015;border-color:var(--cyan)}
 .kbd{font-size:12px;color:var(--dim);margin-top:8px}
+/* chips */
+.stack{display:inline-flex;gap:3px;align-items:flex-end;justify-content:center;min-height:14px}
+.col{display:flex;flex-direction:column-reverse;align-items:center;position:relative}
+.c{width:var(--cw,22px);height:var(--ch,5px);border-radius:3px / 50%;margin-top:1px;box-shadow:0 1px 1px #000c,inset 0 1px 0 #ffffff40;border:0}
+.col .x{position:absolute;top:-14px;font-size:10px;color:var(--dim);white-space:nowrap}
+.stack.big{--cw:30px;--ch:7px;gap:5px;margin-top:6px}
+.stack.tiny{--cw:18px;--ch:4px;gap:3px}
+.seat .stack{margin-top:4px;min-height:22px}
+.bet{display:flex;flex-direction:row;align-items:flex-end;gap:5px;background:transparent!important;border:0!important;padding:0!important}
+.bet .amt{background:#000;border:1px solid var(--purple);color:#e9d5ff;border-radius:999px;padding:1px 9px}
+.chipset .row{flex-wrap:nowrap;margin-bottom:6px}
+.chipset input[type=color]{width:48px;min-width:48px;padding:2px;height:40px;min-height:40px}
+.chipset .face{width:30px;height:30px;min-width:30px;border-radius:50%;border:4px dashed #fff8}
+textarea{background:#0a0814;border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;font:15px/1.4 Inter,system-ui,sans-serif;color:inherit;min-height:70px}
+select{background:#0a0814;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
 details summary{cursor:pointer;color:var(--dim);font-size:14px;margin:6px 0}
 @media(max-width:640px){.tablebox{aspect-ratio:auto;height:480px;max-height:none}.felt{inset:8% 6%}.seat{width:96px;padding:6px}.seat .stk{font-size:16px}.potnum{font-size:32px}.acts button{font-size:16px}}
 </style>
@@ -108,19 +123,64 @@ details summary{cursor:pointer;color:var(--dim);font-size:14px;margin:6px 0}
 
 const MAX_SEATS = 10;
 
-// Blind schedule as multiples of the starting small blind (big blind is always 2x).
-const LEVEL_MULTS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000];
+// Defaults match a normal home tournament: 1,500 chips, 10/20 to start, 15 minute levels.
+const DEFAULT_LEVELS = [
+  [10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400],
+  [300, 600], [400, 800], [500, 1000], [600, 1200], [800, 1600], [1000, 2000], [1500, 3000], [2000, 4000],
+];
+// Standard casino colors.
+const DEFAULT_CHIPS = [
+  { value: 5, color: '#f2f2f2' },
+  { value: 25, color: '#e0263b' },
+  { value: 100, color: '#1b1b1f' },
+  { value: 500, color: '#8b3fd9' },
+  { value: 1000, color: '#f2c230' },
+];
+const OLD_MULTS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000];
 
 function blindsFor(game, level = game.level) {
-  const m = LEVEL_MULTS[Math.min(level, LEVEL_MULTS.length - 1)];
-  return { sb: game.settings.sb * m, bb: game.settings.sb * 2 * m };
+  const L = game.settings.levels;
+  const [sb, bb] = L[Math.max(0, Math.min(level, L.length - 1))];
+  return { sb, bb };
 }
+
+const lastLevel = game => game.settings.levels.length - 1;
+
+function cleanLevels(levels, sb) {
+  if (Array.isArray(levels)) {
+    const out = levels
+      .map(l => [clampInt(l && l[0], 1, 1e8, 0), clampInt(l && l[1], 1, 1e8, 0)])
+      .filter(([a, b]) => a > 0 && b >= a)
+      .slice(0, 40);
+    if (out.length) return out;
+  }
+  if (sb !== undefined) { // older settings: one small blind, schedule from multiples
+    const s = clampInt(sb, 1, 1e6, 10);
+    return OLD_MULTS.map(m => [s * m, s * 2 * m]);
+  }
+  return DEFAULT_LEVELS.map(l => l.slice());
+}
+
+function cleanChips(chips) {
+  if (!Array.isArray(chips)) return DEFAULT_CHIPS.map(c => ({ ...c }));
+  const seen = new Set();
+  const out = chips
+    .map(c => ({ value: clampInt(c && c.value, 1, 1e8, 0), color: /^#[0-9a-f]{6}$/i.test(c && c.color) ? c.color : '#888888' }))
+    .filter(c => c.value > 0 && !seen.has(c.value) && seen.add(c.value))
+    .sort((a, b) => a.value - b.value)
+    .slice(0, 8);
+  return out.length ? out : DEFAULT_CHIPS.map(c => ({ ...c }));
+}
+
+// Smallest chip: bets and split pots are paid in multiples of it where possible.
+const chipUnit = game => game.settings.chips[0].value;
 
 function newGame(settings = {}) {
   const s = {
-    startStack: clampInt(settings.startStack, 10, 1e7, 1000),
-    sb: clampInt(settings.sb, 1, 1e6, 5),
+    startStack: clampInt(settings.startStack, 10, 1e8, 1500),
+    levels: cleanLevels(settings.levels, settings.sb),
     levelMinutes: clampInt(settings.levelMinutes, 0, 240, 15), // 0 = blinds never go up
+    chips: cleanChips(settings.chips),
   };
   return {
     settings: s,
@@ -182,7 +242,7 @@ function pauseClock(game, now = Date.now()) {
 }
 
 function setLevel(game, level, now = Date.now()) {
-  game.level = Math.max(0, Math.min(LEVEL_MULTS.length - 1, level));
+  game.level = Math.max(0, Math.min(lastLevel(game), level));
   game.clock.pausedElapsed = 0;
   game.clock.levelStartedAt = now;
   const b = blindsFor(game);
@@ -192,7 +252,7 @@ function setLevel(game, level, now = Date.now()) {
 // Blinds go up between hands only, never in the middle of one.
 function checkLevelUp(game, now) {
   if (!game.settings.levelMinutes) return;
-  while (levelMsLeft(game, now) === 0 && game.level < LEVEL_MULTS.length - 1) {
+  while (levelMsLeft(game, now) === 0 && game.level < lastLevel(game)) {
     setLevel(game, game.level + 1, now);
   }
 }
@@ -475,12 +535,14 @@ function payPot(game, potIndex, winners) {
     const s = (h.dealer + i) % MAX_SEATS;
     if (winners.includes(s)) ordered.push(s);
   }
-  const share = Math.floor(pot.amount / ordered.length);
-  let odd = pot.amount - share * ordered.length;
+  // Split in whole chips of the smallest size; leftover chips go one each from the left of the button.
+  const unit = pot.amount % chipUnit(game) === 0 ? chipUnit(game) : 1;
+  const units = pot.amount / unit;
+  const share = Math.floor(units / ordered.length);
+  let odd = units - share * ordered.length;
   ordered.forEach(s => {
-    const amt = share + (odd > 0 ? 1 : 0);
+    game.seats[s].stack += (share + (odd > 0 ? 1 : 0)) * unit;
     if (odd > 0) odd--;
-    game.seats[s].stack += amt;
   });
   pot.winners = ordered;
   const label = h.pots.length > 1 ? (potIndex === 0 ? 'main pot' : `side pot ${potIndex}`) : 'the pot';
@@ -723,12 +785,16 @@ function render() {
   else if (screen === 'join') app.innerHTML = joinScreen();
   else if (screen === 'localSetup') app.innerHTML = localSetupScreen();
   else app.innerHTML = homeScreen();
+  // Keep anything the host was typing when someone else's move redraws the page.
+  for (const id in dirty) { const el = document.getElementById(id); if (el) el.value = dirty[id]; }
+  const det = $('#setDetails'); if (det && detailsOpen) det.open = true;
   if (focusId && document.getElementById(focusId)) {
     const el = document.getElementById(focusId);
     el.focus();
     if (el.type === 'text' || el.type === 'number') try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
   }
   tick();
+  updatePreview();
 }
 
 function homeScreen() {
@@ -747,13 +813,72 @@ function homeScreen() {
   </div>`;
 }
 
-const settingsFields = (s = {}) => `
-  <div class="grid3">
-    <div><label for="sStack">Starting chips</label><input id="sStack" type="number" inputmode="numeric" value="${s.startStack ?? 1000}"></div>
-    <div><label for="sSb">Small blind</label><input id="sSb" type="number" inputmode="numeric" value="${s.sb ?? 5}"></div>
-    <div><label for="sLvl">Blinds up every (min, 0 = never)</label><input id="sLvl" type="number" inputmode="numeric" value="${s.levelMinutes ?? 15}"></div>
-  </div><p class="note" style="margin-top:6px">Big blind is always 2x the small blind. Blinds roughly double each level.</p>`;
-const readSettings = () => ({ startStack: +$('#sStack').value, sb: +$('#sSb').value, levelMinutes: +$('#sLvl').value });
+const DEFAULT_SETTINGS = newGame().settings;
+const PRESETS = [
+  { name: 'Home tournament (default)', startStack: 1500, levelMinutes: 15, levels: DEFAULT_LEVELS },
+  { name: 'Quick game (fits a class period)', startStack: 1000, levelMinutes: 8, levels: [[10, 20], [20, 40], [30, 60], [50, 100], [100, 200], [150, 300], [200, 400], [300, 600], [500, 1000]] },
+  { name: 'Deep stack (long game)', startStack: 5000, levelMinutes: 20, levels: [[25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [1000, 2000], [1500, 3000]] },
+  { name: 'Cash game (blinds never go up)', startStack: 1000, levelMinutes: 0, levels: [[5, 10]] },
+];
+let chipDraft = null;
+let dirty = {}, detailsOpen = false; // chip set being edited on the settings form
+const levelsText = L => L.map(([a, b]) => `${a}/${b}`).join(', ');
+
+const settingsFields = (s = DEFAULT_SETTINGS) => {
+  if (!chipDraft) chipDraft = s.chips.map(c => ({ ...c }));
+  return `
+  <label for="sPreset">Preset</label>
+  <select id="sPreset"><option value="">Pick a preset…</option>${PRESETS.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('')}</select>
+  <div class="grid3" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+    <div><label for="sStack">Starting chips</label><input id="sStack" type="number" inputmode="numeric" value="${s.startStack}"></div>
+    <div><label for="sLvl">Minutes per level (0 = never)</label><input id="sLvl" type="number" inputmode="numeric" value="${s.levelMinutes}"></div>
+  </div>
+  <div id="startPreview" class="note" style="margin-top:8px"></div>
+  <label for="sLevels">Blind levels (small/big, in order)</label>
+  <textarea id="sLevels" spellcheck="false">${esc(levelsText(s.levels))}</textarea>
+  <div class="chipset"><label>Chip set (color and value)</label>
+    ${chipDraft.map((c, i) => `<div class="row"><span class="face" style="background:${c.color}"></span>
+      <input type="color" id="chC${i}" data-chc="${i}" value="${c.color}" aria-label="Chip ${i + 1} color">
+      <input type="number" id="chV${i}" data-chv="${i}" value="${c.value}" inputmode="numeric" aria-label="Chip ${i + 1} value">
+      <button class="small ghost" data-chrm="${i}" aria-label="Remove chip" ${chipDraft.length > 1 ? '' : 'disabled'}>✕</button></div>`).join('')}
+    ${chipDraft.length < 8 ? `<button class="small" id="chAdd">+ Add chip</button>` : ''}
+    <button class="small ghost" id="chReset">Standard colors</button>
+  </div>`;
+};
+
+function syncChips() {
+  if (!chipDraft) return;
+  chipDraft.forEach((c, i) => {
+    const col = document.getElementById('chC' + i), val = document.getElementById('chV' + i);
+    if (col) c.color = col.value;
+    if (val) c.value = Number(val.value);
+  });
+}
+
+function parseLevels(text) {
+  return String(text).split(/[,\n;]+/).map(x => x.trim()).filter(Boolean).map(x => {
+    const m = x.match(/(\d+)\s*[\/\-x ]\s*(\d+)/);
+    return m ? [Number(m[1]), Number(m[2])] : null;
+  }).filter(Boolean);
+}
+
+function readSettings() {
+  syncChips();
+  return { startStack: +$('#sStack').value, levelMinutes: +$('#sLvl').value, levels: parseLevels($('#sLevels').value), chips: chipDraft };
+}
+
+// Show the starting stack as chips while editing.
+function updatePreview() {
+  const el = $('#startPreview');
+  if (!el) return;
+  syncChips();
+  const chips = [...chipDraft].filter(c => c.value > 0).sort((a, b) => a.value - b.value);
+  const amt = +$('#sStack').value || 0;
+  if (!chips.length) { el.innerHTML = ''; return; }
+  const counts = breakdown(amt, chips);
+  const parts = chips.map((c, i) => counts[i] ? `${counts[i]}×${fmt(c.value)}` : '').filter(Boolean).reverse().join(' + ');
+  el.innerHTML = `${chipStack(amt, 'big', chips)}<div style="margin-top:4px">Each player starts with ${parts || 'nothing'}</div>`;
+}
 
 function createScreen() {
   return `<div class="home"><h1 class="brand" style="font-size:38px">Create table</h1>
@@ -784,6 +909,45 @@ function localSetupScreen() {
 // ---------- the table ----------
 
 const fmt = n => Number(n).toLocaleString('en-US');
+
+// Break an amount into chips the way a real stack looks: start from the fewest chips,
+// then break big chips into smaller ones until there are around 18 chips, max 10 a column.
+function breakdown(amount, chips) {
+  const v = chips.map(c => c.value);
+  const counts = v.map(() => 0);
+  let rest = amount;
+  for (let i = v.length - 1; i >= 0; i--) { counts[i] = Math.floor(rest / v[i]); rest -= counts[i] * v[i]; }
+  for (let guard = 0; guard < 200; guard++) {
+    const total = counts.reduce((a, b) => a + b, 0);
+    let done = true;
+    for (let j = v.length - 1; j > 0; j--) {
+      if (!counts[j] || v[j] % v[j - 1]) continue;
+      const k = v[j] / v[j - 1];
+      if (total - 1 + k <= 18 && counts[j - 1] + k <= 10) { counts[j]--; counts[j - 1] += k; done = false; break; }
+    }
+    if (done) break;
+  }
+  return counts;
+}
+
+function edgeFor(hex) {
+  const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#1b1b1f' : '#ffffff';
+}
+
+function chipStack(amount, size = '', chips = state && state.settings.chips) {
+  if (!chips || !amount) return `<div class="stack ${size}"></div>`;
+  const counts = breakdown(amount, chips);
+  const cols = chips.map((c, i) => {
+    const n = counts[i];
+    if (!n) return '';
+    const edge = edgeFor(c.color);
+    const bg = `repeating-linear-gradient(90deg,${c.color} 0 4px,${edge} 4px 6px,${c.color} 6px 10px)`;
+    const shown = Math.min(n, 10);
+    return `<div class="col" title="${n} × ${fmt(c.value)}">${n > 10 ? `<span class="x">×${n}</span>` : ''}${`<div class="c" style="background:${bg}"></div>`.repeat(shown)}</div>`;
+  }).reverse().join('');
+  return `<div class="stack ${size}" aria-hidden="true">${cols}</div>`;
+}
 const STREET_NAME = { preflop: 'PRE-FLOP', flop: 'FLOP', turn: 'TURN', river: 'RIVER', showdown: 'SHOWDOWN' };
 const DEAL = { flop: 'Dealer: burn 1, deal the flop (3 cards)', turn: 'Dealer: burn 1, deal the turn', river: 'Dealer: burn 1, deal the river' };
 
@@ -807,7 +971,7 @@ function seatLayout() {
   const pos = {};
   order.forEach((seat, j) => {
     const a = Math.PI / 2 + (j / order.length) * Math.PI * 2; // start at bottom, go clockwise
-    pos[seat] = { x: 50 + 42 * Math.cos(a), y: 50 + 39 * Math.sin(a), bx: 50 + 26 * Math.cos(a), by: 50 + 23 * Math.sin(a) };
+    pos[seat] = { x: 50 + 42 * Math.cos(a), y: 50 + 39 * Math.sin(a), bx: 50 + 25 * Math.cos(a), by: 50 + 20 * Math.sin(a) };
   });
   return pos;
 }
@@ -836,9 +1000,9 @@ function tableScreen() {
     const inPlay = h && h.status !== 'done';
     const cls = ['seat', h && h.toAct === i ? 'turn' : '', s.you === i ? 'me' : '', p.folded && inPlay ? 'folded' : '', (!p.inHand && inPlay) || p.sittingOut || p.stack === 0 && !inPlay ? 'out' : ''].join(' ');
     const badges = h ? [h.dealer === i ? '<span class="bd d">D</span>' : '', inPlay && h.sb === i ? '<span class="bd sb">SB</span>' : '', inPlay && h.bb === i ? '<span class="bd bb">BB</span>' : ''].join('') : '';
-    const bet = inPlay && p.bet > 0 ? `<div class="bet" style="left:${P.bx}%;top:${P.by}%">${fmt(p.bet)}</div>` : '';
+    const bet = inPlay && p.bet > 0 ? `<div class="bet" style="left:${P.bx}%;top:${P.by}%">${chipStack(p.bet, 'tiny')}<span class="amt">${fmt(p.bet)}</span></div>` : '';
     return `<div class="${cls}" style="left:${P.x}%;top:${P.y}%"><div class="badges">${badges}</div>
-      <div class="nm">${esc(p.name)}${s.host === i && !isLocal() ? ' ★' : ''}</div><div class="stk">${fmt(p.stack)}</div><div class="st">${esc(seatStatus(p, i, h))}</div></div>${bet}`;
+      <div class="nm">${esc(p.name)}${s.host === i && !isLocal() ? ' ★' : ''}</div>${chipStack(p.stack, 'tiny')}<div class="stk">${fmt(p.stack)}</div><div class="st">${esc(seatStatus(p, i, h))}</div></div>${bet}`;
   }).join('');
 
   let center;
@@ -850,7 +1014,7 @@ function tableScreen() {
     const pots = h.pots && h.pots.length > 1 ? `<div class="sidepots">${h.pots.map((pt, i) => `${i ? 'Side ' + i : 'Main'}: ${fmt(pt.amount)}`).join(' · ')}</div>` : '';
     const deal = h.status === 'showdown' ? 'Flip your cards' : (h.street === 'preflop' ? `Hand #${h.number}` : DEAL[h.street]);
     center = `<div class="street">${STREET_NAME[h.street]}${h.currentBet ? ` · bet ${fmt(h.currentBet)}` : ''}</div>
-      <div class="potnum">${fmt(s.pot)}</div><div class="deal">${esc(deal)}</div>${pots}`;
+      <div class="potnum">${fmt(s.pot)}</div>${chipStack(s.pot - s.seats.reduce((a, p) => a + (p && p.inHand ? p.bet : 0), 0), 'big')}<div class="deal">${esc(deal)}</div>${pots}`;
   }
 
   return `<div class="top">
@@ -895,8 +1059,9 @@ function controls() {
   if (!canControlTurn()) return `<div class="panel"><div class="who">Waiting for <span>${esc(toAct.name)}</span>…</div><div class="row">${undoBtn}</div></div>`;
   const L = s.turnLegal;
   const me = h.toAct === s.you && !isLocal();
+  const unit = s.settings.chips[0].value;
   const potRaise = frac => {
-    const v = Math.round(h.currentBet + frac * (s.pot + L.toCall));
+    const v = Math.round((h.currentBet + frac * (s.pot + L.toCall)) / unit) * unit;
     return Math.max(L.minTo, Math.min(L.maxTo, v));
   };
   if (raiseVal === null) raiseVal = L.minTo;
@@ -907,8 +1072,8 @@ function controls() {
       ${L.canCheck ? `<button class="cyan" data-act="check">Check</button>` : `<button class="cyan" data-act="call">${L.toCall >= toAct.stack ? 'Call all in ' : 'Call '}${fmt(L.toCall)}</button>`}
       ${L.canRaise ? `<button class="purple" data-act="raise" id="raiseBtn">${L.isBet ? 'Bet' : 'Raise to'} ${fmt(Math.min(raiseVal, L.maxTo))}</button>` : `<button disabled>${L.toCall >= toAct.stack ? 'All in to call' : 'No raise'}</button>`}
     </div>
-    ${L.canRaise ? `<div class="raise"><input type="range" id="raiseRange" min="${L.minTo}" max="${L.maxTo}" step="1" value="${raiseVal}" aria-label="Raise amount">
-      <input type="number" id="raiseNum" min="${L.minTo}" max="${L.maxTo}" value="${raiseVal}" aria-label="Raise to"></div>
+    ${L.canRaise ? `<div class="raise"><input type="range" id="raiseRange" min="${L.minTo}" max="${L.maxTo}" step="${unit}" value="${raiseVal}" aria-label="Raise amount">
+      <input type="number" id="raiseNum" min="${L.minTo}" max="${L.maxTo}" step="${unit}" value="${raiseVal}" aria-label="Raise to"></div>
       <div class="quick"><button class="small" data-q="${L.minTo}">Min</button><button class="small" data-q="${potRaise(0.5)}">½ pot</button><button class="small" data-q="${potRaise(0.75)}">¾ pot</button><button class="small" data-q="${potRaise(1)}">Pot</button><button class="small" data-q="${L.maxTo}">All in</button>${undoBtn}</div>` : `<div class="quick">${undoBtn}</div>`}
     <div class="kbd">Keys: F fold · C check/call · R bet/raise</div>
   </div>`;
@@ -932,8 +1097,8 @@ function hostTools() {
   return `<div class="panel"><h3>Blinds</h3>
       <div class="row"><button class="small" id="lvlDown">− Level</button><button class="small" id="lvlUp">+ Level</button>
       <button class="small" id="clockBtn">${s.clockRunning ? 'Pause clock' : 'Run clock'}</button></div>
-      <details><summary>Game settings</summary>${settingsFields(s.settings)}<button class="small cyan" id="saveSettings" style="margin-top:10px">Save settings</button>
-      <p class="note">Starting chips only affect new players and rebuys.</p></details></div>
+      <details id="setDetails"><summary>Game settings</summary>${settingsFields(s.settings)}<button class="small cyan" id="saveSettings" style="margin-top:10px">Save settings</button>
+      <p class="note">Starting chips only affect new players and rebuys. New blind levels take effect from the next hand.</p></details></div>
     <div class="panel plist"><h3>Players (${s.seats.filter(Boolean).length}/10)</h3>${players}
       ${s.seats.filter(Boolean).length < 10 ? `<div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="localName" maxlength="14" placeholder="${isLocal() ? 'Add player' : 'Add player with no laptop'}"><button class="small" id="addLocal">Add</button></div>` : ''}
       <p class="note">Players join empty seats clockwise. New players start next hand.</p></div>`;
@@ -969,7 +1134,7 @@ document.addEventListener('click', e => {
   const d = b.dataset;
   if (d.go) {
     if (d.go === 'home') { mode = null; }
-    screen = d.go; render(); return;
+    chipDraft = null; screen = d.go; render(); return;
   }
   if (d.act) return doAction(d.act);
   if (d.q) { raiseVal = Number(d.q); render(); return; }
@@ -980,15 +1145,22 @@ document.addEventListener('click', e => {
     render(); return;
   }
   if (d.pay) { const i = Number(d.pay); send({ t: 'award', pot: i, winners: [...(picks[i] || [])] }); delete picks[i]; return; }
-  if (d.setstk) return send({ t: 'setStack', seat: +d.setstk, stack: +$('#stk' + d.setstk).value });
+  if (d.setstk) { const v = +$('#stk' + d.setstk).value; delete dirty['stk' + d.setstk]; return send({ t: 'setStack', seat: +d.setstk, stack: v }); }
   if (d.rebuy) return send({ t: 'rebuy', seat: +d.rebuy });
   if (d.sit) return send({ t: 'sitout', seat: +d.sit, value: !state.seats[+d.sit].sittingOut });
   if (d.host) return send({ t: 'makeHost', seat: +d.host });
   if (d.kick) { if (b.dataset.sure) return send({ t: 'kick', seat: +d.kick }); b.dataset.sure = 1; b.textContent = 'Tap again to remove'; return; }
+  if (d.chrm) { syncChips(); chipDraft.splice(+d.chrm, 1); render(); return; }
   if (d.up) { const i = +d.up; syncNames(); [setupNames[i - 1], setupNames[i]] = [setupNames[i], setupNames[i - 1]]; render(); return; }
   if (d.rm) { syncNames(); setupNames.splice(+d.rm, 1); if (!setupNames.length) setupNames.push(''); render(); return; }
 
   switch (b.id) {
+    case 'chAdd': {
+      syncChips();
+      const top = Math.max(...chipDraft.map(c => c.value), 1);
+      chipDraft.push({ value: top * 5, color: '#22a7f0' }); render(); break;
+    }
+    case 'chReset': chipDraft = DEFAULT_CHIPS.map(c => ({ ...c })); render(); break;
     case 'resumeLocal': localGame = store.get(LS_LOCAL); mode = 'local'; refreshLocal(); break;
     case 'addName': syncNames(); setupNames.push(''); render(); $('#pn' + (setupNames.length - 1)).focus(); break;
     case 'startLocal': {
@@ -999,7 +1171,7 @@ document.addEventListener('click', e => {
       localGame = newGame(readSettings());
       names.forEach(n => seatPlayer(localGame, newPlayer(n, localGame.settings.startStack)));
       addLog(localGame, `New game: ${names.length} players`);
-      mode = 'local'; showSettings = false; saveLocal(); refreshLocal();
+      mode = 'local'; showSettings = false; chipDraft = null; saveLocal(); refreshLocal();
       break;
     }
     case 'doCreate': {
@@ -1022,11 +1194,11 @@ document.addEventListener('click', e => {
     }
     case 'start': send({ t: 'start' }); break;
     case 'undo': send({ t: 'undo' }); break;
-    case 'tglSettings': showSettings = !showSettings; render(); break;
+    case 'tglSettings': showSettings = !showSettings; chipDraft = null; dirty = {}; render(); break;
     case 'lvlUp': send({ t: 'level', delta: 1 }); break;
     case 'lvlDown': send({ t: 'level', delta: -1 }); break;
     case 'clockBtn': send({ t: 'clock', run: !state.clockRunning }); break;
-    case 'saveSettings': send({ t: 'settings', settings: readSettings() }); break;
+    case 'saveSettings': send({ t: 'settings', settings: readSettings() }); chipDraft = null; dirty = {}; break;
     case 'addLocal': send({ t: 'addLocal', name: $('#localName').value }); break;
     case 'sitMe': send({ t: 'sitout', value: !state.seats[state.you].sittingOut }); break;
     case 'leave':
@@ -1039,7 +1211,21 @@ document.addEventListener('click', e => {
 
 function syncNames() { document.querySelectorAll('[data-pn]').forEach(el => { setupNames[+el.dataset.pn] = el.value; }); }
 
+document.addEventListener('toggle', e => { if (e.target.id === 'setDetails') detailsOpen = e.target.open; }, true);
+
+document.addEventListener('change', e => {
+  if (screen === 'table' && e.target.id && e.target.type === 'color') dirty[e.target.id] = e.target.value;
+  if (e.target.id === 'sPreset' && e.target.value !== '') {
+    const p = PRESETS[+e.target.value];
+    $('#sStack').value = p.startStack; $('#sLvl').value = p.levelMinutes; $('#sLevels').value = levelsText(p.levels);
+    updatePreview();
+  }
+});
+
 document.addEventListener('input', e => {
+  if (screen === 'table' && e.target.id && !/^raise/.test(e.target.id)) dirty[e.target.id] = e.target.value;
+  if (['sStack', 'sLevels'].includes(e.target.id) || e.target.dataset.chv !== undefined) updatePreview();
+  if (e.target.dataset.chc !== undefined) { e.target.previousElementSibling.style.background = e.target.value; updatePreview(); }
   if (e.target.id === 'raiseRange' || e.target.id === 'raiseNum') {
     raiseVal = Number(e.target.value);
     const other = e.target.id === 'raiseRange' ? $('#raiseNum') : $('#raiseRange');

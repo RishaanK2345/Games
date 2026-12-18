@@ -197,4 +197,33 @@ test('random play keeps chip total constant', () => {
   }
 });
 
+test('default settings are a normal home tournament', () => {
+  const g = E.newGame();
+  assert.equal(g.settings.startStack, 1500);
+  assert.deepEqual(E.blindsFor(g), { sb: 10, bb: 20 });
+  assert.deepEqual(E.blindsFor(g, 2), { sb: 25, bb: 50 });
+  assert.deepEqual(g.settings.chips.map(c => c.value), [5, 25, 100, 500, 1000]);
+});
+
+test('custom levels and chips are cleaned and used', () => {
+  const g = E.newGame({ levels: [[25, 50], [50, 100], [5, 1]], chips: [{ value: 100, color: '#000000' }, { value: 25, color: 'bad' }] });
+  assert.deepEqual(g.settings.levels, [[25, 50], [50, 100]]);
+  assert.deepEqual(g.settings.chips.map(c => c.value), [25, 100]);
+  E.setLevel(g, 9);
+  assert.equal(g.level, 1);
+});
+
+test('split pot pays whole smallest chips', () => {
+  const g = E.newGame({ levels: [[10, 20]], levelMinutes: 0 });
+  ['A', 'B', 'C'].forEach((n, i) => { g.seats[i] = E.newPlayer(n, 1000); });
+  g.dealer = 2;
+  ok(E.startHand(g)); // btn A, sb B, bb C
+  ok(E.act(g, 0, 'raise', 45)); ok(E.act(g, 1, 'call')); ok(E.act(g, 2, 'fold'));
+  for (let i = 0; i < 3; i++) { ok(E.act(g, 1, 'check')); ok(E.act(g, 0, 'check')); }
+  // pot 110 split two ways = 55 each, both multiples of 5
+  ok(E.award(g, 0, [0, 1]));
+  assert.equal(g.seats[0].stack % 5, 0); assert.equal(g.seats[1].stack % 5, 0);
+  assert.equal(g.seats[0].stack + g.seats[1].stack + g.seats[2].stack, 3000);
+});
+
 console.log(`\n${passed} passed`);

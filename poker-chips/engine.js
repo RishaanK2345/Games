@@ -4,19 +4,64 @@
 
 export const MAX_SEATS = 10;
 
-// Blind schedule as multiples of the starting small blind (big blind is always 2x).
-const LEVEL_MULTS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000];
+// Defaults match a normal home tournament: 1,500 chips, 10/20 to start, 15 minute levels.
+export const DEFAULT_LEVELS = [
+  [10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400],
+  [300, 600], [400, 800], [500, 1000], [600, 1200], [800, 1600], [1000, 2000], [1500, 3000], [2000, 4000],
+];
+// Standard casino colors.
+export const DEFAULT_CHIPS = [
+  { value: 5, color: '#f2f2f2' },
+  { value: 25, color: '#e0263b' },
+  { value: 100, color: '#1b1b1f' },
+  { value: 500, color: '#8b3fd9' },
+  { value: 1000, color: '#f2c230' },
+];
+const OLD_MULTS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000];
 
 export function blindsFor(game, level = game.level) {
-  const m = LEVEL_MULTS[Math.min(level, LEVEL_MULTS.length - 1)];
-  return { sb: game.settings.sb * m, bb: game.settings.sb * 2 * m };
+  const L = game.settings.levels;
+  const [sb, bb] = L[Math.max(0, Math.min(level, L.length - 1))];
+  return { sb, bb };
 }
+
+export const lastLevel = game => game.settings.levels.length - 1;
+
+function cleanLevels(levels, sb) {
+  if (Array.isArray(levels)) {
+    const out = levels
+      .map(l => [clampInt(l && l[0], 1, 1e8, 0), clampInt(l && l[1], 1, 1e8, 0)])
+      .filter(([a, b]) => a > 0 && b >= a)
+      .slice(0, 40);
+    if (out.length) return out;
+  }
+  if (sb !== undefined) { // older settings: one small blind, schedule from multiples
+    const s = clampInt(sb, 1, 1e6, 10);
+    return OLD_MULTS.map(m => [s * m, s * 2 * m]);
+  }
+  return DEFAULT_LEVELS.map(l => l.slice());
+}
+
+function cleanChips(chips) {
+  if (!Array.isArray(chips)) return DEFAULT_CHIPS.map(c => ({ ...c }));
+  const seen = new Set();
+  const out = chips
+    .map(c => ({ value: clampInt(c && c.value, 1, 1e8, 0), color: /^#[0-9a-f]{6}$/i.test(c && c.color) ? c.color : '#888888' }))
+    .filter(c => c.value > 0 && !seen.has(c.value) && seen.add(c.value))
+    .sort((a, b) => a.value - b.value)
+    .slice(0, 8);
+  return out.length ? out : DEFAULT_CHIPS.map(c => ({ ...c }));
+}
+
+// Smallest chip: bets and split pots are paid in multiples of it where possible.
+export const chipUnit = game => game.settings.chips[0].value;
 
 export function newGame(settings = {}) {
   const s = {
-    startStack: clampInt(settings.startStack, 10, 1e7, 1000),
-    sb: clampInt(settings.sb, 1, 1e6, 5),
+    startStack: clampInt(settings.startStack, 10, 1e8, 1500),
+    levels: cleanLevels(settings.levels, settings.sb),
     levelMinutes: clampInt(settings.levelMinutes, 0, 240, 15), // 0 = blinds never go up
+    chips: cleanChips(settings.chips),
   };
   return {
     settings: s,
@@ -78,7 +123,7 @@ export function pauseClock(game, now = Date.now()) {
 }
 
 export function setLevel(game, level, now = Date.now()) {
-  game.level = Math.max(0, Math.min(LEVEL_MULTS.length - 1, level));
+  game.level = Math.max(0, Math.min(lastLevel(game), level));
   game.clock.pausedElapsed = 0;
   game.clock.levelStartedAt = now;
   const b = blindsFor(game);
@@ -88,7 +133,7 @@ export function setLevel(game, level, now = Date.now()) {
 // Blinds go up between hands only, never in the middle of one.
 function checkLevelUp(game, now) {
   if (!game.settings.levelMinutes) return;
-  while (levelMsLeft(game, now) === 0 && game.level < LEVEL_MULTS.length - 1) {
+  while (levelMsLeft(game, now) === 0 && game.level < lastLevel(game)) {
     setLevel(game, game.level + 1, now);
   }
 }
@@ -371,12 +416,14 @@ function payPot(game, potIndex, winners) {
     const s = (h.dealer + i) % MAX_SEATS;
     if (winners.includes(s)) ordered.push(s);
   }
-  const share = Math.floor(pot.amount / ordered.length);
-  let odd = pot.amount - share * ordered.length;
+  // Split in whole chips of the smallest size; leftover chips go one each from the left of the button.
+  const unit = pot.amount % chipUnit(game) === 0 ? chipUnit(game) : 1;
+  const units = pot.amount / unit;
+  const share = Math.floor(units / ordered.length);
+  let odd = units - share * ordered.length;
   ordered.forEach(s => {
-    const amt = share + (odd > 0 ? 1 : 0);
+    game.seats[s].stack += (share + (odd > 0 ? 1 : 0)) * unit;
     if (odd > 0) odd--;
-    game.seats[s].stack += amt;
   });
   pot.winners = ordered;
   const label = h.pots.length > 1 ? (potIndex === 0 ? 'main pot' : `side pot ${potIndex}`) : 'the pot';
