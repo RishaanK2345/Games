@@ -4,7 +4,7 @@
 
 export const MAX_SEATS = 10;
 
-// Defaults match a normal home tournament: 1,000 chips, 10/20 to start, 15 minute levels.
+// Defaults are sized to finish in a 30-45 minute class period: 750 chips, 10/20 to start, 6 minute levels.
 export const DEFAULT_LEVELS = [
   [10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400],
   [300, 600], [400, 800], [500, 1000], [600, 1200], [800, 1600], [1000, 2000], [1500, 3000], [2000, 4000],
@@ -58,9 +58,9 @@ export const chipUnit = game => game.settings.chips[0].value;
 
 export function newGame(settings = {}) {
   const s = {
-    startStack: clampInt(settings.startStack, 10, 1e8, 1000),
+    startStack: clampInt(settings.startStack, 10, 1e8, 750),
     levels: cleanLevels(settings.levels, settings.sb),
-    levelMinutes: clampInt(settings.levelMinutes, 0, 240, 15), // 0 = blinds never go up
+    levelMinutes: clampInt(settings.levelMinutes, 0, 240, 6), // 0 = blinds never go up
     chips: cleanChips(settings.chips),
   };
   return {

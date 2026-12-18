@@ -199,7 +199,8 @@ test('random play keeps chip total constant', () => {
 
 test('default settings are a normal home tournament', () => {
   const g = E.newGame();
-  assert.equal(g.settings.startStack, 1000);
+  assert.equal(g.settings.startStack, 750);
+  assert.equal(g.settings.levelMinutes, 6);
   assert.deepEqual(E.blindsFor(g), { sb: 10, bb: 20 });
   assert.deepEqual(E.blindsFor(g, 2), { sb: 25, bb: 50 });
   assert.deepEqual(g.settings.chips.map(c => c.value), [5, 25, 100, 500, 1000]);
