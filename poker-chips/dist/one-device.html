@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chip Stack</title>
+<meta name="claude:search" content="Chip Stack is a poker chip and blinds tracker for people playing with real cards but no chips. Players enter names, then the table shows stacks, the dealer button, blinds, whose turn it is, bets, the pot and side pots, with fold, call and raise buttons. One device mode is passed around the table like a shared scoreboard. Neon cyan and purple on black.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#05040a;--panel:#0f0c1a;--line:#2a2340;--ink:#ece9f7;--dim:#9a93b5;--cyan:#22e5ff;--purple:#a855f7;--pink:#ff4fd8;--red:#ff5470;--felt:#0c0a18;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(1200px 700px at 50% 40%,#160f2b 0,var(--bg) 70%);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num,.brand{font-family:"Chakra Petch",Inter,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:#191430;border-radius:10px;padding:10px 14px;min-height:44px;font-weight:600}
+button:hover{border-color:var(--purple)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.cyan{background:var(--cyan);color:#041015;border-color:var(--cyan)}
+button.purple{background:var(--purple);color:#fff;border-color:var(--purple)}
+button.red{background:#3a0f1c;border-color:var(--red);color:#ffd5dd}
+button.ghost{background:transparent}
+button.small{min-height:34px;padding:5px 10px;font-size:14px}
+input{background:#0a0814;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;font-size:16px;width:100%}
+label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
+.err{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#3a0f1c;border:1px solid var(--red);padding:10px 16px;border-radius:10px;z-index:50;max-width:90vw}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.home{max-width:520px;margin:0 auto;padding:40px 18px}
+.brand{font-size:52px;line-height:1.05;margin:0;background:linear-gradient(90deg,var(--cyan),var(--purple));-webkit-background-clip:text;background-clip:text;color:transparent}
+.tag{color:var(--dim);margin:6px 0 26px}
+.chips{display:flex;gap:6px;margin:14px 0 26px}
+.chip{width:34px;height:34px;border-radius:50%;border:5px dashed currentColor;box-shadow:inset 0 0 0 3px #05040a}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
+.card h2{margin:0 0 4px;font-size:22px}
+.card p{margin:0 0 12px;color:var(--dim);font-size:15px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.names .row{margin-bottom:6px;flex-wrap:nowrap}
+.names input{flex:1}
+.note{font-size:13px;color:var(--dim)}
+.note a{color:var(--cyan)}
+</style>
+<div id="app"></div>
+<div id="toast"></div>
+
+<style>
+.top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#07060ecc;position:sticky;top:0;z-index:5}
+.top .num{font-size:20px}
+.pill{border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px;color:var(--dim);white-space:nowrap}
+.pill b{color:var(--ink)}
+.pill.code b{color:var(--cyan);letter-spacing:.08em}
+.spacer{flex:1}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16px;max-width:1500px;margin:0 auto}
+@media(max-width:980px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.tablebox{position:relative;width:100%;aspect-ratio:2/1;min-height:360px;max-height:calc(100vh - 330px);margin:22px 0 10px}
+.felt{position:absolute;inset:12% 13%;border-radius:50%;background:radial-gradient(ellipse at 50% 40%,#1d1540,var(--felt) 70%);border:3px solid #3b2a6b;box-shadow:0 0 0 10px #120e22,0 0 60px #a855f733,inset 0 0 50px #000}
+.center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;width:52%}
+.street{font-size:13px;color:var(--purple);font-weight:800;letter-spacing:.04em}
+.potnum{font-size:44px;line-height:1;color:var(--cyan);font-family:"Chakra Petch",sans-serif;text-shadow:0 0 18px #22e5ff66}
+.deal{margin-top:8px;font-size:15px;color:var(--ink)}
+.sidepots{font-size:13px;color:var(--dim);margin-top:4px}
+.seat{position:absolute;transform:translate(-50%,-50%);width:clamp(104px,14%,150px);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 10px;text-align:center;transition:box-shadow .2s,border-color .2s}
+.seat .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.seat .stk{font-family:"Chakra Petch",sans-serif;font-size:20px;color:var(--ink)}
+.seat .st{font-size:12px;color:var(--dim);min-height:16px}
+.seat.turn{border-color:var(--cyan);box-shadow:0 0 0 2px var(--cyan),0 0 24px #22e5ff88}
+.seat.me .nm{color:var(--cyan)}
+.seat.out{opacity:.45}
+.seat.folded{opacity:.55}
+.badges{position:absolute;top:-11px;right:-8px;display:flex;gap:3px}
+.bd{font-size:11px;font-weight:800;border-radius:999px;padding:2px 7px;border:1px solid}
+.bd.d{background:#fff;color:#000;border-color:#fff}
+.bd.sb{background:#1a1030;color:var(--purple);border-color:var(--purple)}
+.bd.bb{background:var(--purple);color:#fff;border-color:var(--purple)}
+.bet{position:absolute;transform:translate(-50%,-50%);font-family:"Chakra Petch",sans-serif;font-size:15px;background:#000;border:1px solid var(--purple);color:#e9d5ff;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:12px}
+.who{font-size:22px;font-weight:800;margin-bottom:8px}
+.who span{color:var(--cyan)}
+.acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.acts button{min-height:56px;font-size:18px}
+.raise{margin-top:12px;display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:10px;align-items:center}
+.raise input[type=range]{padding:0;min-height:30px;accent-color:var(--purple);border:0;background:none}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.side h3{margin:0 0 8px;font-size:15px;color:var(--dim)}
+.log{max-height:260px;overflow:auto;font-size:13px;color:var(--dim)}
+.log div{padding:2px 0;border-bottom:1px solid #1a1530}
+.plist .pr{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid #1a1530}
+.plist .pr .acts2{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.plist input{min-height:34px;padding:4px 8px;font-size:15px}
+.potpick{margin-bottom:12px}
+.potpick .row button.on{background:var(--cyan);color:#041015;border-color:var(--cyan)}
+.kbd{font-size:12px;color:var(--dim);margin-top:8px}
+details summary{cursor:pointer;color:var(--dim);font-size:14px;margin:6px 0}
+@media(max-width:640px){.tablebox{aspect-ratio:auto;height:480px;max-height:none}.felt{inset:8% 6%}.seat{width:96px;padding:6px}.seat .stk{font-size:16px}.potnum{font-size:32px}.acts button{font-size:16px}}
+</style>
+
+<script type="module">
+{
+// Poker chip engine: no cards, just chips. Players deal real cards; this tracks
+// stacks, blinds, the button, whose turn it is, bets, pots and side pots.
+// Pure game logic, no networking, so it can be tested on its own.
+
+const MAX_SEATS = 10;
+
+// Blind schedule as multiples of the starting small blind (big blind is always 2x).
+const LEVEL_MULTS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 750, 1000];
+
+function blindsFor(game, level = game.level) {
+  const m = LEVEL_MULTS[Math.min(level, LEVEL_MULTS.length - 1)];
+  return { sb: game.settings.sb * m, bb: game.settings.sb * 2 * m };
+}
+
+function newGame(settings = {}) {
+  const s = {
+    startStack: clampInt(settings.startStack, 10, 1e7, 1000),
+    sb: clampInt(settings.sb, 1, 1e6, 5),
+    levelMinutes: clampInt(settings.levelMinutes, 0, 240, 15), // 0 = blinds never go up
+  };
+  return {
+    settings: s,
+    seats: Array(MAX_SEATS).fill(null),
+    level: 0,
+    clock: { running: false, levelStartedAt: 0, pausedElapsed: 0 }, // ms
+    dealer: -1,
+    hand: null,
+    handNumber: 0,
+    history: [],   // undo snapshots for the current hand
+    log: [],
+  };
+}
+
+function clampInt(v, lo, hi, dflt) {
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n)) return dflt;
+  return Math.max(lo, Math.min(hi, n));
+}
+
+function newPlayer(name, stack) {
+  return {
+    name, stack,
+    sittingOut: false,
+    inHand: false, folded: false, allIn: false,
+    bet: 0,        // chips put in on this street
+    committed: 0,  // chips put in this whole hand (includes bet)
+    acted: false,  // has acted since the last full raise
+  };
+}
+
+function addLog(game, text) {
+  game.log.push({ t: Date.now(), text });
+  if (game.log.length > 60) game.log.shift();
+}
+
+// ---------- blind clock ----------
+
+function levelElapsed(game, now = Date.now()) {
+  const c = game.clock;
+  return c.running ? c.pausedElapsed + (now - c.levelStartedAt) : c.pausedElapsed;
+}
+
+function levelMsLeft(game, now = Date.now()) {
+  if (!game.settings.levelMinutes) return null;
+  return Math.max(0, game.settings.levelMinutes * 60000 - levelElapsed(game, now));
+}
+
+function startClock(game, now = Date.now()) {
+  if (game.clock.running) return;
+  game.clock.running = true;
+  game.clock.levelStartedAt = now;
+}
+
+function pauseClock(game, now = Date.now()) {
+  if (!game.clock.running) return;
+  game.clock.pausedElapsed += now - game.clock.levelStartedAt;
+  game.clock.running = false;
+}
+
+function setLevel(game, level, now = Date.now()) {
+  game.level = Math.max(0, Math.min(LEVEL_MULTS.length - 1, level));
+  game.clock.pausedElapsed = 0;
+  game.clock.levelStartedAt = now;
+  const b = blindsFor(game);
+  addLog(game, `Blinds now ${b.sb}/${b.bb}`);
+}
+
+// Blinds go up between hands only, never in the middle of one.
+function checkLevelUp(game, now) {
+  if (!game.settings.levelMinutes) return;
+  while (levelMsLeft(game, now) === 0 && game.level < LEVEL_MULTS.length - 1) {
+    setLevel(game, game.level + 1, now);
+  }
+}
+
+// ---------- seat helpers ----------
+
+const inHandP = p => p && p.inHand;
+const live = p => inHandP(p) && !p.folded;               // still in the pot
+const canAct = p => live(p) && !p.allIn;                 // can still put chips in
+
+function nextSeat(game, from, pred) {
+  for (let i = 1; i <= MAX_SEATS; i++) {
+    const s = (from + i + MAX_SEATS) % MAX_SEATS;
+    if (pred(game.seats[s], s)) return s;
+  }
+  return -1;
+}
+
+const count = (game, pred) => game.seats.filter(p => pred(p)).length;
+
+const eligibleForHand = p => p && !p.sittingOut && p.stack > 0;
+
+// ---------- hand flow ----------
+
+function canStartHand(game) {
+  return (!game.hand || game.hand.status === 'done') && count(game, eligibleForHand) >= 2;
+}
+
+function startHand(game, now = Date.now()) {
+  cleanupLeavers(game);
+  if (!canStartHand(game)) return 'Need at least 2 players with chips who are not sitting out.';
+  checkLevelUp(game, now);
+  startClock(game, now);
+  const { sb: sbAmt, bb: bbAmt } = blindsFor(game);
+
+  game.seats.forEach(p => {
+    if (!p) return;
+    Object.assign(p, { inHand: eligibleForHand(p), folded: false, allIn: false, bet: 0, committed: 0, acted: false });
+  });
+
+  const players = count(game, eligibleForHand);
+  const dealer = nextSeat(game, game.dealer < 0 ? Math.floor(Math.random() * MAX_SEATS) : game.dealer, inHandP);
+  game.dealer = dealer;
+  // Heads up: the button posts the small blind and acts first before the flop.
+  const sb = players === 2 ? dealer : nextSeat(game, dealer, inHandP);
+  const bb = nextSeat(game, sb, inHandP);
+
+  game.handNumber++;
+  game.history = [];
+  game.hand = {
+    number: game.handNumber,
+    dealer, sb, bb,
+    sbAmt, bbAmt,
+    street: 'preflop',
+    status: 'betting',     // betting -> showdown (host picks winners) -> done
+    currentBet: 0,
+    minRaise: bbAmt,
+    toAct: -1,
+    pots: null,            // filled at showdown
+    winners: null,         // summary when done
+  };
+  addLog(game, `Hand #${game.handNumber}: ${game.seats[dealer].name} has the button`);
+  post(game, sb, sbAmt, 'small blind');
+  post(game, bb, bbAmt, 'big blind');
+  game.hand.currentBet = Math.max(bbAmt, game.seats[sb].bet, game.seats[bb].bet);
+  game.hand.toAct = bb;
+  moveOn(game);
+  return null;
+}
+
+function post(game, seat, amt, label) {
+  const p = game.seats[seat];
+  const a = Math.min(amt, p.stack);
+  put(p, a);
+  addLog(game, `${p.name} posts ${label} ${a}${p.allIn ? ' (all in)' : ''}`);
+}
+
+function put(p, a) {
+  p.stack -= a;
+  p.bet += a;
+  p.committed += a;
+  if (p.stack === 0) p.allIn = true;
+}
+
+function potTotal(game) {
+  return game.seats.reduce((s, p) => s + (p && p.inHand ? p.committed : 0), 0);
+}
+
+// What the player at `seat` is allowed to do right now.
+function legalActions(game, seat) {
+  const h = game.hand;
+  const p = game.seats[seat];
+  if (!h || h.status !== 'betting' || h.toAct !== seat || !canAct(p)) return null;
+  const toCall = Math.max(0, h.currentBet - p.bet);
+  const maxTo = p.bet + p.stack;
+  const othersCanAct = game.seats.some((q, i) => i !== seat && canAct(q));
+  const canRaise = !p.acted && othersCanAct && maxTo > h.currentBet;
+  const minTo = Math.min(maxTo, h.currentBet + h.minRaise);
+  return {
+    canCheck: toCall === 0,
+    toCall: Math.min(toCall, p.stack),
+    canRaise,
+    minTo,        // smallest legal bet/raise (as a "raise to" total)
+    maxTo,        // all in
+    isBet: h.currentBet === 0,
+  };
+}
+
+function snapshot(game) {
+  game.history.push(JSON.stringify({
+    hand: game.hand,
+    seats: game.seats.map(p => p && { stack: p.stack, inHand: p.inHand, folded: p.folded, allIn: p.allIn, bet: p.bet, committed: p.committed, acted: p.acted }),
+    logLen: game.log.length,
+  }));
+  if (game.history.length > 200) game.history.shift();
+}
+
+function undo(game) {
+  const snap = game.history.pop();
+  if (!snap) return 'Nothing to undo this hand.';
+  const s = JSON.parse(snap);
+  game.hand = s.hand;
+  s.seats.forEach((g, i) => {
+    const p = game.seats[i];
+    if (p && g) Object.assign(p, g);
+    else if (p && !g) Object.assign(p, { inHand: false, folded: false, allIn: false, bet: 0, committed: 0, acted: false });
+  });
+  game.log.length = Math.min(game.log.length, s.logLen);
+  addLog(game, 'Last action undone');
+  return null;
+}
+
+// type: fold | check | call | raise | allin. amount = "raise to" total for raise.
+function act(game, seat, type, amount) {
+  const legal = legalActions(game, seat);
+  if (!legal) return "It's not your turn.";
+  const h = game.hand;
+  const p = game.seats[seat];
+
+  if (type === 'allin') {
+    if (legal.canRaise) { type = 'raise'; amount = legal.maxTo; }
+    else type = 'call';
+  }
+  if (type === 'check' && !legal.canCheck) return 'You cannot check, there is a bet to call.';
+  if (type === 'call' && legal.canCheck) type = 'check';
+
+  snapshot(game);
+  if (type === 'fold') {
+    p.folded = true;
+    addLog(game, `${p.name} folds`);
+  } else if (type === 'check') {
+    p.acted = true;
+    addLog(game, `${p.name} checks`);
+  } else if (type === 'call') {
+    put(p, legal.toCall);
+    p.acted = true;
+    addLog(game, `${p.name} calls ${legal.toCall}${p.allIn ? ' (all in)' : ''}`);
+  } else if (type === 'raise') {
+    if (!legal.canRaise) { game.history.pop(); return 'Raising is not allowed here, you can only call or fold.'; }
+    let to = Math.floor(Number(amount));
+    if (!Number.isFinite(to)) { game.history.pop(); return 'Bad amount.'; }
+    to = Math.min(to, legal.maxTo);
+    if (to < legal.minTo) { game.history.pop(); return `Minimum ${legal.isBet ? 'bet' : 'raise to'} is ${legal.minTo}.`; }
+    const raiseBy = to - h.currentBet;
+    put(p, to - p.bet);
+    if (raiseBy >= h.minRaise) {
+      // Full raise: reopens betting for everyone.
+      h.minRaise = raiseBy;
+      game.seats.forEach(q => { if (q && q !== p) q.acted = false; });
+    }
+    // A short all-in raise does not reopen raising: people who already acted
+    // just have to call the extra or fold.
+    h.currentBet = Math.max(h.currentBet, to);
+    p.acted = true;
+    const word = legal.isBet ? 'bets' : 'raises to';
+    addLog(game, `${p.name} ${word} ${to}${p.allIn ? ' (all in)' : ''}`);
+  } else {
+    game.history.pop();
+    return 'Unknown action.';
+  }
+  moveOn(game);
+  return null;
+}
+
+const needsAction = (game, p) => canAct(p) && (!p.acted || p.bet < game.hand.currentBet);
+
+function roundDone(game) {
+  const h = game.hand;
+  const actors = game.seats.filter(p => canAct(p));
+  if (actors.length === 0) return true;
+  if (actors.length === 1) {
+    // Nobody left to bet against: done once they've matched the bet.
+    const p = actors[0];
+    const othersLive = count(game, live) > 1;
+    return p.bet >= h.currentBet && othersLive;
+  }
+  return !actors.some(p => needsAction(game, p));
+}
+
+// Find the next player to act, or finish the street / hand.
+function moveOn(game) {
+  const h = game.hand;
+  if (count(game, live) === 1) return finishUncontested(game);
+  if (roundDone(game)) return nextStreet(game);
+  const cur = h.toAct;
+  // On the first call (from startHand) toAct is the big blind, so the search starts after them.
+  h.toAct = nextSeat(game, cur, p => needsAction(game, p));
+}
+
+const STREETS = ['preflop', 'flop', 'turn', 'river', 'showdown'];
+const DEAL_TEXT = { flop: 'Deal the flop (3 cards)', turn: 'Deal the turn', river: 'Deal the river' };
+
+function nextStreet(game) {
+  const h = game.hand;
+  for (;;) {
+    game.seats.forEach(p => { if (p) { p.bet = 0; p.acted = false; } });
+    h.currentBet = 0;
+    h.minRaise = h.bbAmt;
+    h.street = STREETS[STREETS.indexOf(h.street) + 1];
+    if (h.street === 'showdown') return showdown(game);
+    addLog(game, `-- ${DEAL_TEXT[h.street]} --`);
+    if (count(game, canAct) >= 2) break;
+    // Everyone (or all but one) is all in: just run out the board.
+  }
+  h.toAct = nextSeat(game, h.dealer, canAct);
+}
+
+// Split everything that was put in into a main pot and side pots.
+function buildPots(game) {
+  const contrib = game.seats.map(p => (p && p.inHand ? p.committed : 0));
+  const liveSeats = game.seats.map((p, i) => (live(p) ? i : -1)).filter(i => i >= 0);
+  const levels = [...new Set(liveSeats.map(i => contrib[i]))].filter(v => v > 0).sort((a, b) => a - b);
+  const pots = [];
+  let prev = 0;
+  for (const lvl of levels) {
+    let amount = 0;
+    contrib.forEach(c => { amount += Math.max(0, Math.min(c, lvl) - prev); });
+    const eligible = liveSeats.filter(i => contrib[i] >= lvl);
+    if (amount > 0) {
+      // Pots with the same players in them get merged.
+      const last = pots[pots.length - 1];
+      if (last && last.eligible.join() === eligible.join()) last.amount += amount;
+      else pots.push({ amount, eligible, winners: null });
+    }
+    prev = lvl;
+  }
+  // Chips from folded players above the top live level go into the last pot.
+  const extra = contrib.reduce((s, c) => s + Math.max(0, c - prev), 0);
+  if (extra > 0 && pots.length) pots[pots.length - 1].amount += extra;
+  return pots;
+}
+
+function finishUncontested(game) {
+  const h = game.hand;
+  const winner = game.seats.findIndex(live);
+  const total = potTotal(game);
+  game.seats[winner].stack += total;
+  h.pots = [{ amount: total, eligible: [winner], winners: [winner] }];
+  addLog(game, `${game.seats[winner].name} wins ${total} (everyone else folded)`);
+  endHand(game);
+}
+
+function showdown(game) {
+  const h = game.hand;
+  h.toAct = -1;
+  h.pots = buildPots(game);
+  h.status = 'showdown';
+  addLog(game, '-- Showdown: flip your cards --');
+  // A pot with only one player in it (an uncalled bet) goes straight back.
+  h.pots.forEach((pot, i) => { if (pot.eligible.length === 1) payPot(game, i, pot.eligible); });
+  if (h.pots.every(p => p.winners)) endHand(game);
+}
+
+function payPot(game, potIndex, winners) {
+  const h = game.hand;
+  const pot = h.pots[potIndex];
+  // Odd chips go to the first winner left of the button.
+  const ordered = [];
+  for (let i = 1; i <= MAX_SEATS; i++) {
+    const s = (h.dealer + i) % MAX_SEATS;
+    if (winners.includes(s)) ordered.push(s);
+  }
+  const share = Math.floor(pot.amount / ordered.length);
+  let odd = pot.amount - share * ordered.length;
+  ordered.forEach(s => {
+    const amt = share + (odd > 0 ? 1 : 0);
+    if (odd > 0) odd--;
+    game.seats[s].stack += amt;
+  });
+  pot.winners = ordered;
+  const label = h.pots.length > 1 ? (potIndex === 0 ? 'main pot' : `side pot ${potIndex}`) : 'the pot';
+  const names = ordered.map(s => game.seats[s].name).join(' & ');
+  addLog(game, `${names} ${ordered.length > 1 ? 'split' : 'wins'} ${label} (${pot.amount})`);
+}
+
+// Host picks who won a pot at showdown (one or more seats for a split).
+function award(game, potIndex, winners) {
+  const h = game.hand;
+  if (!h || h.status !== 'showdown') return 'No showdown right now.';
+  const pot = h.pots[potIndex];
+  if (!pot) return 'No such pot.';
+  if (pot.winners) return 'That pot was already paid.';
+  const w = [...new Set((winners || []).map(Number))].filter(s => pot.eligible.includes(s));
+  if (!w.length) return 'Pick at least one player who is in that pot.';
+  snapshot(game);
+  payPot(game, potIndex, w);
+  if (h.pots.every(p => p.winners)) endHand(game);
+  return null;
+}
+
+function endHand(game) {
+  const h = game.hand;
+  h.status = 'done';
+  h.toAct = -1;
+  game.seats.forEach(p => {
+    if (!p) return;
+    p.bet = 0;
+    p.acted = false;
+    if (p.inHand && p.stack === 0) addLog(game, `${p.name} is out of chips`);
+  });
+}
+
+// ---------- seats ----------
+
+function seatPlayer(game, player) {
+  const s = game.seats.findIndex(x => !x);
+  if (s < 0) return -1;
+  game.seats[s] = player;
+  return s;
+}
+
+// Remove a player. If it's mid hand, their chips already in the pot stay there (counts as a fold).
+function removePlayer(game, seat) {
+  const p = game.seats[seat];
+  if (!p) return;
+  const h = game.hand;
+  if (h && h.status === 'betting' && live(p)) {
+    if (h.toAct === seat) { act(game, seat, 'fold'); }
+    else { snapshot(game); p.folded = true; addLog(game, `${p.name} folds`); if (count(game, live) === 1) finishUncontested(game); }
+  }
+  if (h && h.status !== 'done' && p.inHand && p.committed > 0) {
+    // Leave a ghost seat so the chips still count toward the pot, unseat after the hand.
+    p.leaving = true;
+    return;
+  }
+  game.seats[seat] = null;
+}
+
+function cleanupLeavers(game) {
+  game.seats.forEach((p, i) => { if (p && p.leaving) game.seats[i] = null; });
+}
+
+function setStack(game, seat, stack) {
+  const p = game.seats[seat];
+  if (!p) return 'Empty seat.';
+  if (game.hand && game.hand.status !== 'done' && p.inHand) return 'Change stacks between hands.';
+  p.stack = clampInt(stack, 0, 1e9, p.stack);
+  addLog(game, `${p.name}'s stack set to ${p.stack}`);
+  return null;
+}
+
+// What a screen needs to draw the table. Shared by the server and one-device mode.
+function view(game, { code = '', you = -1, host = -1, connected = () => true } = {}) {
+  const g = game;
+  const h = g.hand;
+  return {
+    code, you, host,
+    settings: g.settings,
+    level: g.level,
+    blinds: blindsFor(g),
+    nextBlinds: blindsFor(g, g.level + 1),
+    levelMsLeft: levelMsLeft(g),
+    clockRunning: g.clock.running,
+    handNumber: g.handNumber,
+    dealer: g.dealer,
+    canStart: canStartHand(g),
+    hand: h && {
+      number: h.number, dealer: h.dealer, sb: h.sb, bb: h.bb, sbAmt: h.sbAmt, bbAmt: h.bbAmt,
+      street: h.street, status: h.status, currentBet: h.currentBet, minRaise: h.minRaise, toAct: h.toAct,
+      pots: h.pots,
+    },
+    pot: h && h.status !== 'done' ? potTotal(g) : 0,
+    turnLegal: h && h.toAct >= 0 ? legalActions(g, h.toAct) : null,
+    canUndo: g.history.length > 0,
+    seats: g.seats.map(p => p && {
+      name: p.name, stack: p.stack, bet: p.bet, committed: p.committed,
+      inHand: p.inHand, folded: p.folded, allIn: p.allIn, sittingOut: p.sittingOut,
+      connected: connected(p), local: !!p.local, leaving: !!p.leaving,
+    }),
+    log: g.log.slice(-40),
+  };
+}
+
+
+const ONLINE_BUILD = false;
+const ONLINE_URL = 'https://chip-stack.onrender.com';
+const LS_LOCAL = 'chipstack-local-v1';
+const LS_ONLINE = 'chipstack-online-v1';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
+
+let mode = null;        // null (home) | 'online' | 'local'
+let screen = 'home';    // home | create | join | localSetup | table
+let state = null;       // latest view of the table
+let stateAt = 0;        // when that view arrived (for the blind clock)
+let raiseVal = null;    // what's typed in the raise box
+let lastTurnKey = '';
+let ws = null, wsTries = 0, online = null; // online = {code, token, name}
+let localGame = null;
+let showSettings = false;
+const picks = {};       // showdown: potIndex -> Set of seats
+
+function toast(msg) {
+  const t = $('#toast');
+  t.innerHTML = `<div class="err">${esc(msg)}</div>`;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { t.innerHTML = ''; }, 3500);
+}
+
+// ---------- sending: to the server, or straight into the local engine ----------
+
+function send(m) {
+  if (mode === 'online') {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
+    else toast('Reconnecting, try again in a second.');
+    return;
+  }
+  const err = localDispatch(m);
+  if (err) toast(err);
+  else { saveLocal(); refreshLocal(); }
+}
+
+function localDispatch(m) {
+  const g = localGame;
+  const seat = Number(m.seat);
+  switch (m.t) {
+    case 'action': return act(g, seat, m.type, m.amount);
+    case 'start': return startHand(g);
+    case 'award': return award(g, Number(m.pot), m.winners);
+    case 'undo': return undo(g);
+    case 'setStack': return setStack(g, seat, m.stack);
+    case 'rebuy': return setStack(g, seat, g.seats[seat].stack + g.settings.startStack);
+    case 'sitout': { const p = g.seats[seat]; p.sittingOut = !!m.value; addLog(g, `${p.name} ${p.sittingOut ? 'is sitting out' : 'is back in'}`); return null; }
+    case 'kick': { addLog(g, `${g.seats[seat].name} left the table`); removePlayer(g, seat); return null; }
+    case 'addLocal': {
+      const name = String(m.name || '').trim().slice(0, 14);
+      if (!name) return 'Enter a name.';
+      if (g.seats.some(p => p && p.name.toLowerCase() === name.toLowerCase())) return 'That name is taken.';
+      if (seatPlayer(g, newPlayer(name, g.settings.startStack)) < 0) return 'Table is full (10 players max).';
+      addLog(g, `${name} sat down`); return null;
+    }
+    case 'settings': { g.settings = newGame(m.settings).settings; const b = blindsFor(g); addLog(g, `Blinds ${b.sb}/${b.bb}, levels ${g.settings.levelMinutes ? g.settings.levelMinutes + ' min' : 'off'}`); return null; }
+    case 'level': setLevel(g, g.level + (m.delta > 0 ? 1 : -1)); return null;
+    case 'clock': if (m.run) startClock(g); else pauseClock(g); addLog(g, `Blind clock ${m.run ? 'running' : 'paused'}`); return null;
+  }
+  return 'Not available in one-device mode.';
+}
+
+function saveLocal() { if (localGame) store.set(LS_LOCAL, localGame); }
+function refreshLocal() { setState(view(localGame, { code: '', you: -1, host: -1 })); }
+
+function setState(s) {
+  state = s; stateAt = Date.now();
+  const h = s.hand;
+  const key = h ? `${h.number}-${h.street}-${h.toAct}-${h.currentBet}` : '';
+  if (key !== lastTurnKey) { raiseVal = null; lastTurnKey = key; }
+  if (!h || h.status !== 'showdown') for (const k in picks) delete picks[k];
+  screen = 'table';
+  render();
+}
+
+// ---------- online connection ----------
+
+function connect() {
+  const url = location.origin.replace(/^http/, 'ws');
+  ws = new WebSocket(url);
+  ws.onopen = () => {
+    wsTries = 0;
+    if (online && online.code) ws.send(JSON.stringify({ t: 'join', code: online.code, token: online.token, name: online.name }));
+    render();
+  };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'joined') { online = { code: m.code, token: m.token, name: online && online.name }; store.set(LS_ONLINE, online); }
+    else if (m.t === 'state') setState(m.state);
+    else if (m.t === 'error') {
+      toast(m.msg);
+      if (screen !== 'table' && /No table/.test(m.msg)) { store.del(LS_ONLINE); online = null; }
+    }
+    else if (m.t === 'kicked' || m.t === 'left') {
+      if (m.reason) toast(m.reason);
+      store.del(LS_ONLINE); online = null; state = null; screen = 'home'; mode = null; render();
+    }
+  };
+  ws.onclose = () => {
+    if (mode !== 'online') return;
+    render();
+    setTimeout(connect, Math.min(8000, 500 * 2 ** wsTries++));
+  };
+}
+
+function goOnline(first) {
+  mode = 'online';
+  if (!ws || ws.readyState > 1) connect();
+  if (first) {
+    const tryIt = () => (ws.readyState === 1 ? ws.send(JSON.stringify(first)) : setTimeout(tryIt, 150));
+    tryIt();
+  }
+}
+
+// Keep the free server awake while a table is open, and the socket fresh.
+setInterval(() => { if (mode === 'online') { fetch('/health').catch(() => {}); } }, 4 * 60 * 1000);
+setInterval(() => { if (mode === 'online' && ws && ws.readyState === 1) ws.send('{"t":"ping"}'); }, 25000);
+
+// ---------- screens ----------
+
+function render() {
+  const app = $('#app');
+  const focusId = document.activeElement && document.activeElement.id;
+  if (screen === 'table' && state) app.innerHTML = tableScreen();
+  else if (screen === 'create') app.innerHTML = createScreen();
+  else if (screen === 'join') app.innerHTML = joinScreen();
+  else if (screen === 'localSetup') app.innerHTML = localSetupScreen();
+  else app.innerHTML = homeScreen();
+  if (focusId && document.getElementById(focusId)) {
+    const el = document.getElementById(focusId);
+    el.focus();
+    if (el.type === 'text' || el.type === 'number') try { el.setSelectionRange(el.value.length, el.value.length); } catch {}
+  }
+  tick();
+}
+
+function homeScreen() {
+  const savedLocal = store.get(LS_LOCAL);
+  const resume = savedLocal && savedLocal.seats && savedLocal.seats.some(Boolean);
+  return `<div class="home">
+    <h1 class="brand">Chip Stack</h1>
+    <p class="tag">You bring the cards. This handles the chips, blinds, button and pot.</p>
+    <div class="chips" aria-hidden="true">${['#22e5ff', '#a855f7', '#ff4fd8', '#ece9f7', '#22e5ff'].map(c => `<span class="chip" style="color:${c}"></span>`).join('')}</div>
+    ${ONLINE_BUILD ? `
+    <div class="card"><h2>Every player on their own laptop</h2><p>Host makes a table, everyone else joins with the 4-letter code. Up to 10 players.</p>
+      <div class="row"><button class="cyan" data-go="create">Create table</button><button class="purple" data-go="join">Join table</button></div></div>` : ''}
+    <div class="card"><h2>Everyone off one device</h2><p>Type everyone's names in seat order and pass the laptop around (or put it in the middle). Works offline.</p>
+      <div class="row"><button class="${ONLINE_BUILD ? '' : 'cyan'}" data-go="localSetup">New game</button>${resume ? `<button class="ghost" id="resumeLocal">Resume last game</button>` : ''}</div></div>
+    ${ONLINE_BUILD ? '' : `<p class="note">Want each player on their own laptop? Online tables are at <a href="${ONLINE_URL}">${ONLINE_URL.replace('https://', '')}</a>.</p>`}
+  </div>`;
+}
+
+const settingsFields = (s = {}) => `
+  <div class="grid3">
+    <div><label for="sStack">Starting chips</label><input id="sStack" type="number" inputmode="numeric" value="${s.startStack ?? 1000}"></div>
+    <div><label for="sSb">Small blind</label><input id="sSb" type="number" inputmode="numeric" value="${s.sb ?? 5}"></div>
+    <div><label for="sLvl">Blinds up every (min, 0 = never)</label><input id="sLvl" type="number" inputmode="numeric" value="${s.levelMinutes ?? 15}"></div>
+  </div><p class="note" style="margin-top:6px">Big blind is always 2x the small blind. Blinds roughly double each level.</p>`;
+const readSettings = () => ({ startStack: +$('#sStack').value, sb: +$('#sSb').value, levelMinutes: +$('#sLvl').value });
+
+function createScreen() {
+  return `<div class="home"><h1 class="brand" style="font-size:38px">Create table</h1>
+    <div class="card"><label for="nm">Your name</label><input id="nm" maxlength="14" value="${esc(store.get('chipstack-name') || '')}">
+    ${settingsFields()}
+    <div class="row" style="margin-top:16px"><button class="cyan" id="doCreate">Create</button><button class="ghost" data-go="home">Back</button></div></div>
+    <p class="note">The free server sleeps when nobody uses it, so the first connect can take up to a minute.</p></div>`;
+}
+
+function joinScreen() {
+  return `<div class="home"><h1 class="brand" style="font-size:38px">Join table</h1>
+    <div class="card"><label for="nm">Your name</label><input id="nm" maxlength="14" value="${esc(store.get('chipstack-name') || '')}">
+    <label for="code">Table code</label><input id="code" maxlength="4" style="text-transform:uppercase;letter-spacing:.2em;font-size:22px" autocomplete="off">
+    <div class="row" style="margin-top:16px"><button class="purple" id="doJoin">Join</button><button class="ghost" data-go="home">Back</button></div></div></div>`;
+}
+
+let setupNames = ['', '', ''];
+function localSetupScreen() {
+  return `<div class="home"><h1 class="brand" style="font-size:38px">One device</h1>
+    <div class="card"><h2>Players</h2><p>In seat order, going clockwise around the table. 2 to 10.</p>
+    <div class="names">${setupNames.map((n, i) => `<div class="row"><input id="pn${i}" data-pn="${i}" maxlength="14" placeholder="Player ${i + 1}" value="${esc(n)}">
+      <button class="small ghost" data-up="${i}" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button><button class="small ghost" data-rm="${i}" aria-label="Remove">✕</button></div>`).join('')}</div>
+    ${setupNames.length < 10 ? `<button class="small" id="addName">+ Add player</button>` : ''}
+    ${settingsFields()}
+    <div class="row" style="margin-top:16px"><button class="cyan" id="startLocal">Start game</button><button class="ghost" data-go="home">Back</button></div></div></div>`;
+}
+
+// ---------- the table ----------
+
+const fmt = n => Number(n).toLocaleString('en-US');
+const STREET_NAME = { preflop: 'PRE-FLOP', flop: 'FLOP', turn: 'TURN', river: 'RIVER', showdown: 'SHOWDOWN' };
+const DEAL = { flop: 'Dealer: burn 1, deal the flop (3 cards)', turn: 'Dealer: burn 1, deal the turn', river: 'Dealer: burn 1, deal the river' };
+
+function isLocal() { return mode === 'local'; }
+function amHost() { return isLocal() || (state && state.you === state.host); }
+
+// Who controls the current turn on this screen.
+function canControlTurn() {
+  const h = state.hand;
+  if (!h || h.status !== 'betting' || h.toAct < 0) return false;
+  if (isLocal() || h.toAct === state.you) return true;
+  const p = state.seats[h.toAct];
+  return amHost() && (p.local || !p.connected);
+}
+
+function seatLayout() {
+  const filled = state.seats.map((p, i) => (p ? i : -1)).filter(i => i >= 0);
+  // Put "you" at the bottom; in one-device mode seat order starts at the bottom.
+  const k = Math.max(0, filled.indexOf(state.you));
+  const order = filled.slice(k).concat(filled.slice(0, k));
+  const pos = {};
+  order.forEach((seat, j) => {
+    const a = Math.PI / 2 + (j / order.length) * Math.PI * 2; // start at bottom, go clockwise
+    pos[seat] = { x: 50 + 42 * Math.cos(a), y: 50 + 39 * Math.sin(a), bx: 50 + 26 * Math.cos(a), by: 50 + 23 * Math.sin(a) };
+  });
+  return pos;
+}
+
+function seatStatus(p, i, h) {
+  if (p.leaving) return 'leaving';
+  if (state.you !== i && !p.local && !p.connected && mode === 'online') return 'offline';
+  if (h && h.status !== 'done' && p.inHand) {
+    if (p.folded) return 'folded';
+    if (p.allIn) return 'ALL IN';
+    if (h.toAct === i) return 'thinking…';
+    return '';
+  }
+  if (p.stack === 0) return 'out of chips';
+  if (p.sittingOut) return 'sitting out';
+  if (h && h.status !== 'done') return 'next hand';
+  return '';
+}
+
+function tableScreen() {
+  const s = state, h = s.hand;
+  const pos = seatLayout();
+  const seatsHtml = s.seats.map((p, i) => {
+    if (!p) return '';
+    const P = pos[i];
+    const inPlay = h && h.status !== 'done';
+    const cls = ['seat', h && h.toAct === i ? 'turn' : '', s.you === i ? 'me' : '', p.folded && inPlay ? 'folded' : '', (!p.inHand && inPlay) || p.sittingOut || p.stack === 0 && !inPlay ? 'out' : ''].join(' ');
+    const badges = h ? [h.dealer === i ? '<span class="bd d">D</span>' : '', inPlay && h.sb === i ? '<span class="bd sb">SB</span>' : '', inPlay && h.bb === i ? '<span class="bd bb">BB</span>' : ''].join('') : '';
+    const bet = inPlay && p.bet > 0 ? `<div class="bet" style="left:${P.bx}%;top:${P.by}%">${fmt(p.bet)}</div>` : '';
+    return `<div class="${cls}" style="left:${P.x}%;top:${P.y}%"><div class="badges">${badges}</div>
+      <div class="nm">${esc(p.name)}${s.host === i && !isLocal() ? ' ★' : ''}</div><div class="stk">${fmt(p.stack)}</div><div class="st">${esc(seatStatus(p, i, h))}</div></div>${bet}`;
+  }).join('');
+
+  let center;
+  if (!h || h.status === 'done') {
+    const last = h && h.pots ? h.pots.map(pt => (pt.winners || []).map(w => s.seats[w] ? s.seats[w].name : '?').join(' & ') + ' +' + fmt(pt.amount)).join(' · ') : '';
+    center = `<div class="street">${h ? `HAND #${h.number} OVER` : 'WAITING TO START'}</div>
+      <div class="potnum">${s.blinds.sb}/${s.blinds.bb}</div><div class="deal">${last ? esc(last) : (s.canStart ? 'Ready to deal' : 'Need 2+ players with chips')}</div>`;
+  } else {
+    const pots = h.pots && h.pots.length > 1 ? `<div class="sidepots">${h.pots.map((pt, i) => `${i ? 'Side ' + i : 'Main'}: ${fmt(pt.amount)}`).join(' · ')}</div>` : '';
+    const deal = h.status === 'showdown' ? 'Flip your cards' : (h.street === 'preflop' ? `Hand #${h.number}` : DEAL[h.street]);
+    center = `<div class="street">${STREET_NAME[h.street]}${h.currentBet ? ` · bet ${fmt(h.currentBet)}` : ''}</div>
+      <div class="potnum">${fmt(s.pot)}</div><div class="deal">${esc(deal)}</div>${pots}`;
+  }
+
+  return `<div class="top">
+      <span class="num" style="color:var(--cyan)">Chip Stack</span>
+      ${isLocal() ? '<span class="pill">One device</span>' : `<span class="pill code">Code <b>${esc(s.code)}</b></span>`}
+      <span class="pill">Blinds <b>${fmt(s.blinds.sb)}/${fmt(s.blinds.bb)}</b></span>
+      <span class="pill" id="clock"></span>
+      ${mode === 'online' && (!ws || ws.readyState !== 1) ? '<span class="pill" style="color:var(--red)">reconnecting…</span>' : ''}
+      <span class="spacer"></span>
+      ${amHost() ? `<button class="small" id="tglSettings">${showSettings ? 'Close host tools' : 'Host tools'}</button>` : ''}
+      <button class="small ghost" id="leave">${isLocal() ? 'Menu' : 'Leave'}</button>
+    </div>
+    <div class="wrap"><div>
+      <div class="tablebox"><div class="felt"></div><div class="center">${center}</div>${seatsHtml}</div>
+      ${controls()}
+    </div><div class="side">${showSettings && amHost() ? hostTools() : ''}${myTools()}
+      <div class="panel"><h3>Table log</h3><div class="log" id="log">${s.log.slice().reverse().map(l => `<div>${esc(l.text)}</div>`).join('')}</div></div>
+    </div></div>`;
+}
+
+function controls() {
+  const s = state, h = s.hand;
+  const undoBtn = amHost() && s.canUndo ? `<button class="small ghost" id="undo">↶ Undo last</button>` : '';
+  if (!h || h.status === 'done') {
+    if (amHost()) return `<div class="panel"><div class="row"><button class="cyan" id="start" style="min-height:60px;font-size:20px;flex:1" ${s.canStart ? '' : 'disabled'}>${h ? 'Deal next hand' : 'Start game'}</button>${undoBtn}</div>
+      <div class="kbd">Shuffle and deal 2 cards each, then press this. Button and blinds move automatically.${isLocal() ? ' Shortcut: N.' : ''}</div></div>`;
+    return `<div class="panel"><div class="who">Waiting for the host to deal${h ? ' the next hand' : ''}…</div></div>`;
+  }
+  if (h.status === 'showdown') {
+    if (!amHost()) return `<div class="panel"><div class="who">Showdown: host is picking the winner…</div></div>`;
+    return `<div class="panel"><div class="who">Showdown: who won?</div>
+      ${h.pots.map((pt, i) => {
+        const label = h.pots.length > 1 ? (i ? `Side pot ${i}` : 'Main pot') : 'Pot';
+        if (pt.winners) return `<div class="potpick note">${label} (${fmt(pt.amount)}) paid to ${pt.winners.map(w => esc(s.seats[w].name)).join(' & ')}</div>`;
+        const sel = picks[i] || new Set();
+        return `<div class="potpick"><div style="margin-bottom:6px"><b>${label}</b> ${fmt(pt.amount)} <span class="note">tap the winner, tap 2+ for a split</span></div>
+          <div class="row">${pt.eligible.map(seat => `<button class="small ${sel.has(seat) ? 'on' : ''}" data-pick="${i}:${seat}">${esc(s.seats[seat].name)}</button>`).join('')}
+          <button class="small purple" data-pay="${i}" ${sel.size ? '' : 'disabled'}>Pay ${sel.size > 1 ? 'split' : ''}</button></div></div>`;
+      }).join('')}<div class="row">${undoBtn}</div></div>`;
+  }
+  const toAct = s.seats[h.toAct];
+  if (!canControlTurn()) return `<div class="panel"><div class="who">Waiting for <span>${esc(toAct.name)}</span>…</div><div class="row">${undoBtn}</div></div>`;
+  const L = s.turnLegal;
+  const me = h.toAct === s.you && !isLocal();
+  const potRaise = frac => {
+    const v = Math.round(h.currentBet + frac * (s.pot + L.toCall));
+    return Math.max(L.minTo, Math.min(L.maxTo, v));
+  };
+  if (raiseVal === null) raiseVal = L.minTo;
+  return `<div class="panel">
+    <div class="who">${me ? 'Your turn' : `<span>${esc(toAct.name)}</span>'s turn`} <span class="note" style="color:var(--dim);font-weight:400">· stack ${fmt(toAct.stack)}${L.toCall ? ` · ${fmt(L.toCall)} to call` : ''}</span></div>
+    <div class="acts">
+      <button class="red" data-act="fold">Fold</button>
+      ${L.canCheck ? `<button class="cyan" data-act="check">Check</button>` : `<button class="cyan" data-act="call">${L.toCall >= toAct.stack ? 'Call all in ' : 'Call '}${fmt(L.toCall)}</button>`}
+      ${L.canRaise ? `<button class="purple" data-act="raise" id="raiseBtn">${L.isBet ? 'Bet' : 'Raise to'} ${fmt(Math.min(raiseVal, L.maxTo))}</button>` : `<button disabled>${L.toCall >= toAct.stack ? 'All in to call' : 'No raise'}</button>`}
+    </div>
+    ${L.canRaise ? `<div class="raise"><input type="range" id="raiseRange" min="${L.minTo}" max="${L.maxTo}" step="1" value="${raiseVal}" aria-label="Raise amount">
+      <input type="number" id="raiseNum" min="${L.minTo}" max="${L.maxTo}" value="${raiseVal}" aria-label="Raise to"></div>
+      <div class="quick"><button class="small" data-q="${L.minTo}">Min</button><button class="small" data-q="${potRaise(0.5)}">½ pot</button><button class="small" data-q="${potRaise(0.75)}">¾ pot</button><button class="small" data-q="${potRaise(1)}">Pot</button><button class="small" data-q="${L.maxTo}">All in</button>${undoBtn}</div>` : `<div class="quick">${undoBtn}</div>`}
+    <div class="kbd">Keys: F fold · C check/call · R bet/raise</div>
+  </div>`;
+}
+
+function myTools() {
+  if (isLocal() || state.you < 0) return '';
+  const p = state.seats[state.you];
+  if (!p) return '';
+  return `<div class="panel"><div class="row"><button class="small" id="sitMe">${p.sittingOut ? "I'm back" : 'Sit out next hand'}</button></div></div>`;
+}
+
+function hostTools() {
+  const s = state;
+  const players = s.seats.map((p, i) => p && `<div class="pr"><div><b>${esc(p.name)}</b>${p.local && !isLocal() ? ' <span class="note">(no device)</span>' : ''}</div>
+      <input type="number" id="stk${i}" value="${p.stack}" aria-label="${esc(p.name)} stack">
+      <div class="acts2"><button class="small" data-setstk="${i}">Set chips</button><button class="small" data-rebuy="${i}">Rebuy +${fmt(s.settings.startStack)}</button>
+      <button class="small" data-sit="${i}">${p.sittingOut ? 'Sit in' : 'Sit out'}</button>
+      ${!isLocal() && i !== s.you && !p.local ? `<button class="small" data-host="${i}">Make host</button>` : ''}
+      ${i !== s.you ? `<button class="small red" data-kick="${i}">Remove</button>` : ''}</div></div>`).filter(Boolean).join('');
+  return `<div class="panel"><h3>Blinds</h3>
+      <div class="row"><button class="small" id="lvlDown">− Level</button><button class="small" id="lvlUp">+ Level</button>
+      <button class="small" id="clockBtn">${s.clockRunning ? 'Pause clock' : 'Run clock'}</button></div>
+      <details><summary>Game settings</summary>${settingsFields(s.settings)}<button class="small cyan" id="saveSettings" style="margin-top:10px">Save settings</button>
+      <p class="note">Starting chips only affect new players and rebuys.</p></details></div>
+    <div class="panel plist"><h3>Players (${s.seats.filter(Boolean).length}/10)</h3>${players}
+      ${s.seats.filter(Boolean).length < 10 ? `<div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="localName" maxlength="14" placeholder="${isLocal() ? 'Add player' : 'Add player with no laptop'}"><button class="small" id="addLocal">Add</button></div>` : ''}
+      <p class="note">Players join empty seats clockwise. New players start next hand.</p></div>`;
+}
+
+// Blind clock text, updated every second without redrawing the page.
+function tick() {
+  const el = $('#clock');
+  if (!el || !state) return;
+  let left;
+  if (isLocal()) left = levelMsLeft(localGame);
+  else left = state.levelMsLeft == null ? null : Math.max(0, state.levelMsLeft - (state.clockRunning ? Date.now() - stateAt : 0));
+  if (left == null) { el.innerHTML = 'Blinds fixed'; return; }
+  const m = Math.floor(left / 60000), sec = Math.floor(left / 1000) % 60;
+  const t = `${m}:${String(sec).padStart(2, '0')}`;
+  el.innerHTML = left === 0 ? `Up next hand: <b>${fmt(state.nextBlinds.sb)}/${fmt(state.nextBlinds.bb)}</b>`
+    : `Next <b>${fmt(state.nextBlinds.sb)}/${fmt(state.nextBlinds.bb)}</b> in <b>${t}</b>${state.clockRunning ? '' : ' (paused)'}`;
+}
+setInterval(tick, 1000);
+
+// ---------- events ----------
+
+function doAction(type) {
+  const h = state.hand;
+  const m = { t: 'action', type, seat: h.toAct };
+  if (type === 'raise') m.amount = Number(($('#raiseNum') || {}).value || raiseVal);
+  send(m);
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  const d = b.dataset;
+  if (d.go) {
+    if (d.go === 'home') { mode = null; }
+    screen = d.go; render(); return;
+  }
+  if (d.act) return doAction(d.act);
+  if (d.q) { raiseVal = Number(d.q); render(); return; }
+  if (d.pick) {
+    const [pot, seat] = d.pick.split(':').map(Number);
+    const set = picks[pot] || (picks[pot] = new Set());
+    set.has(seat) ? set.delete(seat) : set.add(seat);
+    render(); return;
+  }
+  if (d.pay) { const i = Number(d.pay); send({ t: 'award', pot: i, winners: [...(picks[i] || [])] }); delete picks[i]; return; }
+  if (d.setstk) return send({ t: 'setStack', seat: +d.setstk, stack: +$('#stk' + d.setstk).value });
+  if (d.rebuy) return send({ t: 'rebuy', seat: +d.rebuy });
+  if (d.sit) return send({ t: 'sitout', seat: +d.sit, value: !state.seats[+d.sit].sittingOut });
+  if (d.host) return send({ t: 'makeHost', seat: +d.host });
+  if (d.kick) { if (b.dataset.sure) return send({ t: 'kick', seat: +d.kick }); b.dataset.sure = 1; b.textContent = 'Tap again to remove'; return; }
+  if (d.up) { const i = +d.up; syncNames(); [setupNames[i - 1], setupNames[i]] = [setupNames[i], setupNames[i - 1]]; render(); return; }
+  if (d.rm) { syncNames(); setupNames.splice(+d.rm, 1); if (!setupNames.length) setupNames.push(''); render(); return; }
+
+  switch (b.id) {
+    case 'resumeLocal': localGame = store.get(LS_LOCAL); mode = 'local'; refreshLocal(); break;
+    case 'addName': syncNames(); setupNames.push(''); render(); $('#pn' + (setupNames.length - 1)).focus(); break;
+    case 'startLocal': {
+      syncNames();
+      const names = setupNames.map(n => n.trim().slice(0, 14)).filter(Boolean);
+      if (names.length < 2) return toast('Add at least 2 players.');
+      if (new Set(names.map(n => n.toLowerCase())).size !== names.length) return toast('Two players have the same name.');
+      localGame = newGame(readSettings());
+      names.forEach(n => seatPlayer(localGame, newPlayer(n, localGame.settings.startStack)));
+      addLog(localGame, `New game: ${names.length} players`);
+      mode = 'local'; showSettings = false; saveLocal(); refreshLocal();
+      break;
+    }
+    case 'doCreate': {
+      const name = $('#nm').value.trim();
+      if (!name) return toast('Enter your name.');
+      store.set('chipstack-name', name);
+      online = { name };
+      goOnline({ t: 'create', name, settings: readSettings() });
+      toast('Connecting… (a sleeping server can take up to a minute)');
+      break;
+    }
+    case 'doJoin': {
+      const name = $('#nm').value.trim(), code = $('#code').value.trim().toUpperCase();
+      if (!name || code.length !== 4) return toast('Enter your name and the 4-letter code.');
+      store.set('chipstack-name', name);
+      online = { name, code };
+      goOnline();
+      toast('Connecting…');
+      break;
+    }
+    case 'start': send({ t: 'start' }); break;
+    case 'undo': send({ t: 'undo' }); break;
+    case 'tglSettings': showSettings = !showSettings; render(); break;
+    case 'lvlUp': send({ t: 'level', delta: 1 }); break;
+    case 'lvlDown': send({ t: 'level', delta: -1 }); break;
+    case 'clockBtn': send({ t: 'clock', run: !state.clockRunning }); break;
+    case 'saveSettings': send({ t: 'settings', settings: readSettings() }); break;
+    case 'addLocal': send({ t: 'addLocal', name: $('#localName').value }); break;
+    case 'sitMe': send({ t: 'sitout', value: !state.seats[state.you].sittingOut }); break;
+    case 'leave':
+      if (isLocal()) { mode = null; screen = 'home'; state = null; render(); break; }
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to leave'; break; }
+      send({ t: 'leave' });
+      break;
+  }
+});
+
+function syncNames() { document.querySelectorAll('[data-pn]').forEach(el => { setupNames[+el.dataset.pn] = el.value; }); }
+
+document.addEventListener('input', e => {
+  if (e.target.id === 'raiseRange' || e.target.id === 'raiseNum') {
+    raiseVal = Number(e.target.value);
+    const other = e.target.id === 'raiseRange' ? $('#raiseNum') : $('#raiseRange');
+    if (other) other.value = raiseVal;
+    const btn = $('#raiseBtn');
+    if (btn && state.turnLegal) btn.textContent = `${state.turnLegal.isBet ? 'Bet' : 'Raise to'} ${fmt(Math.min(raiseVal || 0, state.turnLegal.maxTo))}`;
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') {
+    if (e.key === 'Enter') {
+      if (e.target.id === 'raiseNum') doAction('raise');
+      else if (e.target.id === 'code' || (screen === 'join' && e.target.id === 'nm')) $('#doJoin').click();
+      else if (screen === 'create') $('#doCreate').click();
+      else if (e.target.id === 'localName') $('#addLocal').click();
+      else if (e.target.dataset.pn !== undefined) $('#addName') ? $('#addName').click() : null;
+    }
+    return;
+  }
+  if (screen !== 'table' || !state || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (canControlTurn()) {
+    const L = state.turnLegal;
+    if (k === 'f') doAction('fold');
+    else if (k === 'c') doAction(L.canCheck ? 'check' : 'call');
+    else if (k === 'r' && L.canRaise) doAction('raise');
+  } else if (k === 'n' && amHost() && $('#start') && !$('#start').disabled) send({ t: 'start' });
+});
+
+// ---------- boot ----------
+
+if (ONLINE_BUILD) {
+  const saved = store.get(LS_ONLINE);
+  if (saved && saved.code && saved.token) { online = saved; goOnline(); }
+}
+render();
+}
+</script>
+</body>
+</html>

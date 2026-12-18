@@ -1,0 +1,19 @@
+{
+  "name": "chip-stack",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Poker chips, blinds and pots for playing with real cards. Online tables up to 10 players, or one shared device.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "build": "node build.js",
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
