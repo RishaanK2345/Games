@@ -123,7 +123,7 @@ details summary{cursor:pointer;color:var(--dim);font-size:14px;margin:6px 0}
 
 const MAX_SEATS = 10;
 
-// Defaults are sized to finish in a 30-45 minute class period: 750 chips, 10/20 to start, 6 minute levels.
+// Defaults: 750 chips, blinds fixed at 10/20 (they only go up if the host turns on a level timer).
 const DEFAULT_LEVELS = [
   [10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400],
   [300, 600], [400, 800], [500, 1000], [600, 1200], [800, 1600], [1000, 2000], [1500, 3000], [2000, 4000],
@@ -179,7 +179,7 @@ function newGame(settings = {}) {
   const s = {
     startStack: clampInt(settings.startStack, 10, 1e8, 750),
     levels: cleanLevels(settings.levels, settings.sb),
-    levelMinutes: clampInt(settings.levelMinutes, 0, 240, 6), // 0 = blinds never go up
+    levelMinutes: clampInt(settings.levelMinutes, 0, 240, 0), // 0 = blinds never go up
     chips: cleanChips(settings.chips),
   };
   return {
@@ -815,11 +815,12 @@ function homeScreen() {
 
 const DEFAULT_SETTINGS = newGame().settings;
 const PRESETS = [
-  { name: 'Class period, 30-45 min (default)', startStack: 750, levelMinutes: 6, levels: DEFAULT_LEVELS },
+  { name: 'Fixed blinds 10/20 (default)', startStack: 750, levelMinutes: 0, levels: DEFAULT_LEVELS },
+  { name: 'Tournament that ends in 30-45 min', startStack: 750, levelMinutes: 6, levels: DEFAULT_LEVELS },
   { name: 'About an hour', startStack: 1000, levelMinutes: 10, levels: DEFAULT_LEVELS },
   { name: 'Long session (2+ hours)', startStack: 1500, levelMinutes: 15, levels: DEFAULT_LEVELS },
   { name: 'Deep stack', startStack: 5000, levelMinutes: 20, levels: [[25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [1000, 2000], [1500, 3000]] },
-  { name: 'Cash game (blinds never go up)', startStack: 1000, levelMinutes: 0, levels: [[5, 10]] },
+  
 ];
 let chipDraft = null;
 let dirty = {}, detailsOpen = false; // chip set being edited on the settings form
@@ -832,10 +833,10 @@ const settingsFields = (s = DEFAULT_SETTINGS) => {
   <select id="sPreset"><option value="">Pick a preset…</option>${PRESETS.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('')}</select>
   <div class="grid3" style="grid-template-columns:repeat(2,minmax(0,1fr))">
     <div><label for="sStack">Starting chips</label><input id="sStack" type="number" inputmode="numeric" value="${s.startStack}"></div>
-    <div><label for="sLvl">Minutes per level (0 = never)</label><input id="sLvl" type="number" inputmode="numeric" value="${s.levelMinutes}"></div>
+    <div><label for="sLvl">Raise blinds every (min, 0 = fixed)</label><input id="sLvl" type="number" inputmode="numeric" value="${s.levelMinutes}"></div>
   </div>
   <div id="startPreview" class="note" style="margin-top:8px"></div>
-  <label for="sLevels">Blind levels (small/big, in order)</label>
+  <label for="sLevels">Blinds (small/big). Fixed blinds use the first pair; later pairs are only used if blinds go up.</label>
   <textarea id="sLevels" spellcheck="false">${esc(levelsText(s.levels))}</textarea>
   <div class="chipset"><label>Chip set (color and value)</label>
     ${chipDraft.map((c, i) => `<div class="row"><span class="face" style="background:${c.color}"></span>
