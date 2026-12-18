@@ -170,6 +170,19 @@ test('player leaving mid hand folds and their chips stay in pot', () => {
   assert.equal(g.seats[2], null);
 });
 
+test('flat 10/10 blinds play correctly', () => {
+  const g = E.newGame();
+  ['A', 'B', 'C'].forEach((n, i) => { g.seats[i] = E.newPlayer(n, 750); });
+  g.dealer = 2;
+  ok(E.startHand(g));
+  assert.equal(g.seats[1].stack, 740); assert.equal(g.seats[2].stack, 740);
+  ok(E.act(g, 0, 'call')); ok(E.act(g, 1, 'check'));
+  assert.equal(g.hand.toAct, 2, 'BB still gets the option');
+  ok(E.act(g, 2, 'raise', 20));
+  ok(E.act(g, 0, 'fold')); ok(E.act(g, 1, 'fold'));
+  assert.equal(g.seats[2].stack, 770);
+});
+
 test('random play keeps chip total constant', () => {
   for (let trial = 0; trial < 300; trial++) {
     const n = 2 + (trial % 9);
@@ -202,8 +215,7 @@ test('default settings are a normal home tournament', () => {
   assert.equal(g.settings.startStack, 750);
   assert.equal(g.settings.levelMinutes, 0);
   assert.equal(E.levelMsLeft(g), null);
-  assert.deepEqual(E.blindsFor(g), { sb: 10, bb: 20 });
-  assert.deepEqual(E.blindsFor(g, 2), { sb: 25, bb: 50 });
+  assert.deepEqual(E.blindsFor(g), { sb: 10, bb: 10 });
   assert.deepEqual(g.settings.chips.map(c => c.value), [5, 25, 100, 500, 1000]);
 });
 

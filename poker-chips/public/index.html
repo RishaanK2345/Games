@@ -123,7 +123,7 @@ details summary{cursor:pointer;color:var(--dim);font-size:14px;margin:6px 0}
 
 const MAX_SEATS = 10;
 
-// Defaults: 750 chips, blinds fixed at 10/20 (they only go up if the host turns on a level timer).
+// Default game: 750 chips, both blinds 10 every hand. DEFAULT_LEVELS is the schedule for tournament presets.
 const DEFAULT_LEVELS = [
   [10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400],
   [300, 600], [400, 800], [500, 1000], [600, 1200], [800, 1600], [1000, 2000], [1500, 3000], [2000, 4000],
@@ -158,7 +158,7 @@ function cleanLevels(levels, sb) {
     const s = clampInt(sb, 1, 1e6, 10);
     return OLD_MULTS.map(m => [s * m, s * 2 * m]);
   }
-  return DEFAULT_LEVELS.map(l => l.slice());
+  return [[10, 10]]; // default: flat 10 from both blinds every hand, never goes up
 }
 
 function cleanChips(chips) {
@@ -815,7 +815,7 @@ function homeScreen() {
 
 const DEFAULT_SETTINGS = newGame().settings;
 const PRESETS = [
-  { name: 'Fixed blinds 10/20 (default)', startStack: 750, levelMinutes: 0, levels: DEFAULT_LEVELS },
+  { name: 'Flat 10 blinds (default)', startStack: 750, levelMinutes: 0, levels: [[10, 10]] },
   { name: 'Tournament that ends in 30-45 min', startStack: 750, levelMinutes: 6, levels: DEFAULT_LEVELS },
   { name: 'About an hour', startStack: 1000, levelMinutes: 10, levels: DEFAULT_LEVELS },
   { name: 'Long session (2+ hours)', startStack: 1500, levelMinutes: 15, levels: DEFAULT_LEVELS },

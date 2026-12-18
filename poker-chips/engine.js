@@ -4,7 +4,7 @@
 
 export const MAX_SEATS = 10;
 
-// Defaults: 750 chips, blinds fixed at 10/20 (they only go up if the host turns on a level timer).
+// Default game: 750 chips, both blinds 10 every hand. DEFAULT_LEVELS is the schedule for tournament presets.
 export const DEFAULT_LEVELS = [
   [10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400],
   [300, 600], [400, 800], [500, 1000], [600, 1200], [800, 1600], [1000, 2000], [1500, 3000], [2000, 4000],
@@ -39,7 +39,7 @@ function cleanLevels(levels, sb) {
     const s = clampInt(sb, 1, 1e6, 10);
     return OLD_MULTS.map(m => [s * m, s * 2 * m]);
   }
-  return DEFAULT_LEVELS.map(l => l.slice());
+  return [[10, 10]]; // default: flat 10 from both blinds every hand, never goes up
 }
 
 function cleanChips(chips) {

@@ -285,7 +285,7 @@ function homeScreen() {
 
 const DEFAULT_SETTINGS = newGame().settings;
 const PRESETS = [
-  { name: 'Fixed blinds 10/20 (default)', startStack: 750, levelMinutes: 0, levels: DEFAULT_LEVELS },
+  { name: 'Flat 10 blinds (default)', startStack: 750, levelMinutes: 0, levels: [[10, 10]] },
   { name: 'Tournament that ends in 30-45 min', startStack: 750, levelMinutes: 6, levels: DEFAULT_LEVELS },
   { name: 'About an hour', startStack: 1000, levelMinutes: 10, levels: DEFAULT_LEVELS },
   { name: 'Long session (2+ hours)', startStack: 1500, levelMinutes: 15, levels: DEFAULT_LEVELS },
