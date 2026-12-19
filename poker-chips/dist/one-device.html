@@ -4,26 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chip Stack</title>
-<meta name="claude:search" content="Chip Stack is a poker chip and blinds tracker for people playing with real cards but no chips. Players enter names, then the table shows stacks, the dealer button, blinds, whose turn it is, bets, the pot and side pots, with fold, call and raise buttons. One device mode is passed around the table like a shared scoreboard. Neon cyan and purple on black.">
+<meta name="claude:search" content="Chip Stack is a poker chip and blinds tracker for people playing with real cards but no chips. Players enter names, then the table shows stacks, the dealer button, blinds, whose turn it is, bets, the pot and side pots, with fold, call and raise buttons. One device mode is passed around the table like a shared scoreboard. Green felt table with a wooden rail, like a casino poker table.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#05040a;--panel:#0f0c1a;--line:#2a2340;--ink:#ece9f7;--dim:#9a93b5;--cyan:#22e5ff;--purple:#a855f7;--pink:#ff4fd8;--red:#ff5470;--felt:#0c0a18;color-scheme:dark}
+:root{--bg:#0b0f0d;--panel:#17191a;--line:#33302a;--ink:#f3eee2;--dim:#a8a395;--cyan:#e2b24a;--purple:#2e8b57;--gold:#e2b24a;--green:#2e8b57;--red:#c0392b;--felt:#1f6e3d;color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:radial-gradient(1200px 700px at 50% 40%,#160f2b 0,var(--bg) 70%);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,.num,.brand{font-family:"Chakra Petch",Inter,sans-serif}
+body{margin:0;background:radial-gradient(1200px 700px at 50% 35%,#1b2420 0,var(--bg) 70%);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.brand{font-family:"Playfair Display",Georgia,serif}
+.num,.stk,.potnum,.bet{font-variant-numeric:tabular-nums}
 button,input,select{font:inherit;color:inherit}
-button{cursor:pointer;border:1px solid var(--line);background:#191430;border-radius:10px;padding:10px 14px;min-height:44px;font-weight:600}
-button:hover{border-color:var(--purple)}
+button{cursor:pointer;border:1px solid var(--line);background:#24221e;border-radius:10px;padding:10px 14px;min-height:44px;font-weight:600}
+button:hover{border-color:var(--gold)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 button:disabled{opacity:.4;cursor:not-allowed}
-button.cyan{background:var(--cyan);color:#041015;border-color:var(--cyan)}
-button.purple{background:var(--purple);color:#fff;border-color:var(--purple)}
-button.red{background:#3a0f1c;border-color:var(--red);color:#ffd5dd}
+button.cyan{background:var(--green);color:#fff;border-color:#3fa66c}
+button.purple{background:var(--gold);color:#1d1606;border-color:#f0c869}
+button.red{background:#7a1f17;border-color:#a33328;color:#fff}
 button.ghost{background:transparent}
 button.small{min-height:34px;padding:5px 10px;font-size:14px}
-input{background:#0a0814;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;font-size:16px;width:100%}
+input{background:#0f1110;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;font-size:16px;width:100%}
 label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
 .err{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#3a0f1c;border:1px solid var(--red);padding:10px 16px;border-radius:10px;z-index:50;max-width:90vw}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -32,10 +33,11 @@ label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
 <body>
 <style>
 .home{max-width:520px;margin:0 auto;padding:40px 18px}
-.brand{font-size:52px;line-height:1.05;margin:0;background:linear-gradient(90deg,var(--cyan),var(--purple));-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand{font-size:52px;line-height:1.05;margin:0;color:var(--gold)}
 .tag{color:var(--dim);margin:6px 0 26px}
 .chips{display:flex;gap:6px;margin:14px 0 26px}
-.chip{width:34px;height:34px;border-radius:50%;border:5px dashed currentColor;box-shadow:inset 0 0 0 3px #05040a}
+.chip{width:36px;height:36px;border-radius:50%;background:currentColor;border:5px dashed #ffffffd0;box-shadow:0 0 0 2px currentColor,inset 0 0 0 5px #0003,0 4px 8px #0009}
+.chip:first-child{border-color:#1b1b1fb0}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px}
 .card h2{margin:0 0 4px;font-size:22px}
 .card p{margin:0 0 12px;color:var(--dim);font-size:15px}
@@ -50,7 +52,7 @@ label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
 <div id="toast"></div>
 
 <style>
-.top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#07060ecc;position:sticky;top:0;z-index:5}
+.top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#0e100fe6;position:sticky;top:0;z-index:5}
 .top .num{font-size:20px}
 .pill{border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px;color:var(--dim);white-space:nowrap}
 .pill b{color:var(--ink)}
@@ -59,42 +61,43 @@ label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16px;max-width:1500px;margin:0 auto}
 @media(max-width:980px){.wrap{grid-template-columns:minmax(0,1fr)}}
 .tablebox{position:relative;width:100%;aspect-ratio:2/1;min-height:360px;max-height:calc(100vh - 330px);margin:22px 0 10px}
-.felt{position:absolute;inset:12% 13%;border-radius:50%;background:radial-gradient(ellipse at 50% 40%,#1d1540,var(--felt) 70%);border:3px solid #3b2a6b;box-shadow:0 0 0 10px #120e22,0 0 60px #a855f733,inset 0 0 50px #000}
+.felt{position:absolute;inset:12% 13%;border-radius:50%;background:radial-gradient(ellipse at 50% 45%,#2f9155 0,#237a45 40%,#185c33 75%,#114527 100%);border:2px solid #c9a24b66;box-shadow:0 0 0 4px #0d3a20,0 0 0 18px #5a3219,0 0 0 20px #2c170b,0 0 0 21px #7a4a2a,0 18px 50px #000d,inset 0 0 70px #0008}
+.felt::after{content:"";position:absolute;inset:14% 16%;border-radius:50%;border:1px solid #ffffff1f}
 .center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;width:52%}
-.street{font-size:13px;color:var(--purple);font-weight:800;letter-spacing:.04em}
-.potnum{font-size:44px;line-height:1;color:var(--cyan);font-family:"Chakra Petch",sans-serif;text-shadow:0 0 18px #22e5ff66}
-.deal{margin-top:8px;font-size:15px;color:var(--ink)}
-.sidepots{font-size:13px;color:var(--dim);margin-top:4px}
-.seat{position:absolute;transform:translate(-50%,-50%);width:clamp(104px,14%,150px);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 10px;text-align:center;transition:box-shadow .2s,border-color .2s}
+.street{font-size:13px;color:#e9f3e9;font-weight:800;letter-spacing:.04em;opacity:.85}
+.potnum{font-size:44px;line-height:1;color:#ffe08a;font-weight:800;text-shadow:0 2px 4px #0009}
+.deal{margin-top:8px;font-size:15px;color:#f3eee2;text-shadow:0 1px 2px #0008}
+.sidepots{font-size:13px;color:#d6e6d6;margin-top:4px}
+.seat{position:absolute;transform:translate(-50%,-50%);width:clamp(104px,14%,150px);background:linear-gradient(#232020,#151313);border:1px solid #3d3830;box-shadow:0 6px 14px #0009;border-radius:14px;padding:8px 10px;text-align:center;transition:box-shadow .2s,border-color .2s}
 .seat .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
-.seat .stk{font-family:"Chakra Petch",sans-serif;font-size:20px;color:var(--ink)}
+.seat .stk{font-size:19px;font-weight:700;color:var(--ink)}
 .seat .st{font-size:12px;color:var(--dim);min-height:16px}
-.seat.turn{border-color:var(--cyan);box-shadow:0 0 0 2px var(--cyan),0 0 24px #22e5ff88}
-.seat.me .nm{color:var(--cyan)}
+.seat.turn{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold),0 0 18px #e2b24a66}
+.seat.me .nm{color:var(--gold)}
 .seat.out{opacity:.45}
 .seat.folded{opacity:.55}
 .badges{position:absolute;top:-11px;right:-8px;display:flex;gap:3px}
 .bd{font-size:11px;font-weight:800;border-radius:999px;padding:2px 7px;border:1px solid}
 .bd.d{background:#fff;color:#000;border-color:#fff}
-.bd.sb{background:#1a1030;color:var(--purple);border-color:var(--purple)}
-.bd.bb{background:var(--purple);color:#fff;border-color:var(--purple)}
-.bet{position:absolute;transform:translate(-50%,-50%);font-family:"Chakra Petch",sans-serif;font-size:14px;white-space:nowrap}
+.bd.sb{background:#1b3a8a;color:#fff;border-color:#3d63c9}
+.bd.bb{background:#d9a31f;color:#1d1606;border-color:#f0c869}
+.bet{position:absolute;transform:translate(-50%,-50%);font-size:14px;font-weight:700;white-space:nowrap}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:12px}
 .who{font-size:22px;font-weight:800;margin-bottom:8px}
 .who span{color:var(--cyan)}
 .acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .acts button{min-height:56px;font-size:18px}
 .raise{margin-top:12px;display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:10px;align-items:center}
-.raise input[type=range]{padding:0;min-height:30px;accent-color:var(--purple);border:0;background:none}
+.raise input[type=range]{padding:0;min-height:30px;accent-color:var(--gold);border:0;background:none}
 .quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .side h3{margin:0 0 8px;font-size:15px;color:var(--dim)}
 .log{max-height:260px;overflow:auto;font-size:13px;color:var(--dim)}
-.log div{padding:2px 0;border-bottom:1px solid #1a1530}
-.plist .pr{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid #1a1530}
+.log div{padding:2px 0;border-bottom:1px solid #26241f}
+.plist .pr{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid #26241f}
 .plist .pr .acts2{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
 .plist input{min-height:34px;padding:4px 8px;font-size:15px}
 .potpick{margin-bottom:12px}
-.potpick .row button.on{background:var(--cyan);color:#041015;border-color:var(--cyan)}
+.potpick .row button.on{background:var(--gold);color:#1d1606;border-color:var(--gold)}
 .kbd{font-size:12px;color:var(--dim);margin-top:8px}
 /* chips */
 .stack{display:inline-flex;gap:3px;align-items:flex-end;justify-content:center;min-height:14px}
@@ -105,12 +108,12 @@ label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
 .stack.tiny{--cw:18px;--ch:4px;gap:3px}
 .seat .stack{margin-top:4px;min-height:22px}
 .bet{display:flex;flex-direction:row;align-items:flex-end;gap:5px;background:transparent!important;border:0!important;padding:0!important}
-.bet .amt{background:#000;border:1px solid var(--purple);color:#e9d5ff;border-radius:999px;padding:1px 9px}
+.bet .amt{background:#0d2a18cc;border:1px solid #ffffff40;color:#fff;border-radius:999px;padding:1px 9px}
 .chipset .row{flex-wrap:nowrap;margin-bottom:6px}
 .chipset input[type=color]{width:48px;min-width:48px;padding:2px;height:40px;min-height:40px}
 .chipset .face{width:30px;height:30px;min-width:30px;border-radius:50%;border:4px dashed #fff8}
-textarea{background:#0a0814;border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;font:15px/1.4 Inter,system-ui,sans-serif;color:inherit;min-height:70px}
-select{background:#0a0814;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
+textarea{background:#0f1110;border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;font:15px/1.4 Inter,system-ui,sans-serif;color:inherit;min-height:70px}
+select{background:#0f1110;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
 details summary{cursor:pointer;color:var(--dim);font-size:14px;margin:6px 0}
 @media(max-width:640px){.tablebox{aspect-ratio:auto;height:480px;max-height:none}.felt{inset:8% 6%}.seat{width:96px;padding:6px}.seat .stk{font-size:16px}.potnum{font-size:32px}.acts button{font-size:16px}}
 </style>
@@ -803,7 +806,7 @@ function homeScreen() {
   return `<div class="home">
     <h1 class="brand">Chip Stack</h1>
     <p class="tag">You bring the cards. This handles the chips, blinds, button and pot.</p>
-    <div class="chips" aria-hidden="true">${['#22e5ff', '#a855f7', '#ff4fd8', '#ece9f7', '#22e5ff'].map(c => `<span class="chip" style="color:${c}"></span>`).join('')}</div>
+    <div class="chips" aria-hidden="true">${['#f2f2f2', '#e0263b', '#1b1b1f', '#8b3fd9', '#f2c230'].map(c => `<span class="chip" style="color:${c}"></span>`).join('')}</div>
     ${ONLINE_BUILD ? `
     <div class="card"><h2>Every player on their own laptop</h2><p>Host makes a table, everyone else joins with the 4-letter code. Up to 10 players.</p>
       <div class="row"><button class="cyan" data-go="create">Create table</button><button class="purple" data-go="join">Join table</button></div></div>` : ''}
@@ -1020,7 +1023,7 @@ function tableScreen() {
   }
 
   return `<div class="top">
-      <span class="num" style="color:var(--cyan)">Chip Stack</span>
+      <span class="brand" style="font-size:22px">Chip Stack</span>
       ${isLocal() ? '<span class="pill">One device</span>' : `<span class="pill code">Code <b>${esc(s.code)}</b></span>`}
       <span class="pill">Blinds <b>${fmt(s.blinds.sb)}/${fmt(s.blinds.bb)}</b></span>
       <span class="pill" id="clock"></span>
