@@ -87,7 +87,15 @@ label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
 .who span{color:var(--cyan)}
 .acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .acts button{min-height:56px;font-size:18px}
-.raise{margin-top:12px;display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:10px;align-items:center}
+.raise{margin-top:12px;display:grid;grid-template-columns:64px minmax(0,220px) 64px;gap:8px;align-items:stretch;justify-content:start}
+.raise button{min-height:58px;font-size:30px;line-height:1;padding:0}
+.raise input{min-height:58px;font-size:26px;font-weight:700;text-align:center}
+.raise .lbl{grid-column:1/-1;font-size:13px;color:var(--dim)}
+.seat .debt{font-size:11px;color:#f0b48a}
+.loans .ln{padding:8px 0;border-bottom:1px solid #26241f}
+.loans .row{flex-wrap:nowrap;margin-top:6px}
+.loans input,.loans select{min-height:38px;padding:4px 8px;font-size:15px}
+.ask{border:1px solid var(--gold);background:#2a2412;border-radius:12px;padding:10px 12px;margin-top:10px}
 .raise input[type=range]{padding:0;min-height:30px;accent-color:var(--gold);border:0;background:none}
 .quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .side h3{margin:0 0 8px;font-size:15px;color:var(--dim)}
@@ -194,6 +202,7 @@ function newGame(settings = {}) {
     hand: null,
     handNumber: 0,
     history: [],   // undo snapshots for the current hand
+    loans: [],     // { lender, borrower, amount } by player name
     log: [],
   };
 }
@@ -642,6 +651,7 @@ function view(game, { code = '', you = -1, host = -1, connected = () => true } =
     pot: h && h.status !== 'done' ? potTotal(g) : 0,
     turnLegal: h && h.toAct >= 0 ? legalActions(g, h.toAct) : null,
     canUndo: g.history.length > 0,
+    loans: g.loans || [],
     seats: g.seats.map(p => p && {
       name: p.name, stack: p.stack, bet: p.bet, committed: p.committed,
       inHand: p.inHand, folded: p.folded, allIn: p.allIn, sittingOut: p.sittingOut,
@@ -649,6 +659,56 @@ function view(game, { code = '', you = -1, host = -1, connected = () => true } =
     }),
     log: g.log.slice(-40),
   };
+}
+
+// ---------- loans between players ----------
+
+function busyInHand(game, seat) {
+  const h = game.hand;
+  const p = game.seats[seat];
+  return h && h.status !== 'done' && p.inHand && !p.leaving;
+}
+
+function debtsOf(game, name) {
+  return (game.loans || []).filter(l => l.borrower === name);
+}
+
+// Lender gives chips to borrower; the debt is recorded until it's paid back.
+function loan(game, lenderSeat, borrowerSeat, amount) {
+  const lender = game.seats[lenderSeat], borrower = game.seats[borrowerSeat];
+  if (!lender || !borrower || lenderSeat === borrowerSeat) return 'Pick two different players.';
+  const a = Math.floor(Number(amount));
+  if (!Number.isFinite(a) || a <= 0) return 'Enter an amount.';
+  if (busyInHand(game, lenderSeat) || busyInHand(game, borrowerSeat)) return 'Loans happen between hands (or when neither player is in the hand).';
+  if (a > lender.stack) return `${lender.name} only has ${lender.stack}.`;
+  lender.stack -= a;
+  borrower.stack += a;
+  game.loans = game.loans || [];
+  const l = game.loans.find(x => x.lender === lender.name && x.borrower === borrower.name);
+  if (l) l.amount += a; else game.loans.push({ lender: lender.name, borrower: borrower.name, amount: a });
+  game.history = []; // stacks changed outside the hand, so undo can't go back past this
+  addLog(game, `${lender.name} lent ${borrower.name} ${a}`);
+  return null;
+}
+
+function repay(game, borrowerSeat, lenderName, amount) {
+  const borrower = game.seats[borrowerSeat];
+  const lenderSeat = game.seats.findIndex(p => p && p.name === lenderName);
+  const lender = game.seats[lenderSeat];
+  const l = (game.loans || []).find(x => x.lender === lenderName && borrower && x.borrower === borrower.name);
+  if (!l) return 'No loan to pay back.';
+  if (!lender) return `${lenderName} isn't at the table anymore.`;
+  const a = Math.min(Math.floor(Number(amount)) || l.amount, l.amount);
+  if (a <= 0) return 'Enter an amount.';
+  if (busyInHand(game, borrowerSeat) || busyInHand(game, lenderSeat)) return 'Pay back between hands.';
+  if (a > borrower.stack) return `You only have ${borrower.stack}.`;
+  borrower.stack -= a;
+  lender.stack += a;
+  l.amount -= a;
+  if (l.amount === 0) game.loans = game.loans.filter(x => x !== l);
+  game.history = [];
+  addLog(game, `${borrower.name} paid ${lender.name} back ${a}${l.amount ? ` (still owes ${l.amount})` : ' (all paid)'}`);
+  return null;
 }
 
 
@@ -705,6 +765,8 @@ function localDispatch(m) {
     case 'award': return award(g, Number(m.pot), m.winners);
     case 'undo': return undo(g);
     case 'setStack': return setStack(g, seat, m.stack);
+    case 'hostLoan': return loan(g, Number(m.from), Number(m.to), m.amount);
+    case 'repay': return repay(g, seat, String(m.lender || ''), m.amount);
     case 'rebuy': return setStack(g, seat, g.seats[seat].stack + g.settings.startStack);
     case 'sitout': { const p = g.seats[seat]; p.sittingOut = !!m.value; addLog(g, `${p.name} ${p.sittingOut ? 'is sitting out' : 'is back in'}`); return null; }
     case 'kick': { addLog(g, `${g.seats[seat].name} left the table`); removePlayer(g, seat); return null; }
@@ -981,6 +1043,13 @@ function seatLayout() {
   return pos;
 }
 
+function debtLine(p) {
+  const mine = (state.loans || []).filter(l => l.borrower === p.name);
+  if (!mine.length) return '';
+  const total = mine.reduce((a, l) => a + l.amount, 0);
+  return `<div class="debt" title="${esc(mine.map(l => `owes ${l.lender} ${l.amount}`).join(', '))}">owes ${mine.length === 1 ? esc(mine[0].lender) + ' ' : ''}${fmt(total)}</div>`;
+}
+
 function seatStatus(p, i, h) {
   if (p.leaving) return 'leaving';
   if (state.you !== i && !p.local && !p.connected && mode === 'online') return 'offline';
@@ -1007,7 +1076,7 @@ function tableScreen() {
     const badges = h ? [h.dealer === i ? '<span class="bd d">D</span>' : '', inPlay && h.sb === i ? '<span class="bd sb">SB</span>' : '', inPlay && h.bb === i ? '<span class="bd bb">BB</span>' : ''].join('') : '';
     const bet = inPlay && p.bet > 0 ? `<div class="bet" style="left:${P.bx}%;top:${P.by}%">${chipStack(p.bet, 'tiny')}<span class="amt">${fmt(p.bet)}</span></div>` : '';
     return `<div class="${cls}" style="left:${P.x}%;top:${P.y}%"><div class="badges">${badges}</div>
-      <div class="nm">${esc(p.name)}${s.host === i && !isLocal() ? ' ★' : ''}</div>${chipStack(p.stack, 'tiny')}<div class="stk">${fmt(p.stack)}</div><div class="st">${esc(seatStatus(p, i, h))}</div></div>${bet}`;
+      <div class="nm">${esc(p.name)}${s.host === i && !isLocal() ? ' ★' : ''}</div>${chipStack(p.stack, 'tiny')}<div class="stk">${fmt(p.stack)}</div>${debtLine(p)}<div class="st">${esc(seatStatus(p, i, h))}</div></div>${bet}`;
   }).join('');
 
   let center;
@@ -1035,7 +1104,7 @@ function tableScreen() {
     <div class="wrap"><div>
       <div class="tablebox"><div class="felt"></div><div class="center">${center}</div>${seatsHtml}</div>
       ${controls()}
-    </div><div class="side">${showSettings && amHost() ? hostTools() : ''}${myTools()}
+    </div><div class="side">${loanAlerts()}${showSettings && amHost() ? hostTools() : ''}${myTools()}${loansPanel()}
       <div class="panel"><h3>Table log</h3><div class="log" id="log">${s.log.slice().reverse().map(l => `<div>${esc(l.text)}</div>`).join('')}</div></div>
     </div></div>`;
 }
@@ -1065,6 +1134,7 @@ function controls() {
   const L = s.turnLegal;
   const me = h.toAct === s.you && !isLocal();
   const unit = s.settings.chips[0].value;
+  const step = Math.max(unit, h.bbAmt);
   const potRaise = frac => {
     const v = Math.round((h.currentBet + frac * (s.pot + L.toCall)) / unit) * unit;
     return Math.max(L.minTo, Math.min(L.maxTo, v));
@@ -1077,11 +1147,60 @@ function controls() {
       ${L.canCheck ? `<button class="cyan" data-act="check">Check</button>` : `<button class="cyan" data-act="call">${L.toCall >= toAct.stack ? 'Call all in ' : 'Call '}${fmt(L.toCall)}</button>`}
       ${L.canRaise ? `<button class="purple" data-act="raise" id="raiseBtn">${L.isBet ? 'Bet' : 'Raise to'} ${fmt(Math.min(raiseVal, L.maxTo))}</button>` : `<button disabled>${L.toCall >= toAct.stack ? 'All in to call' : 'No raise'}</button>`}
     </div>
-    ${L.canRaise ? `<div class="raise"><input type="range" id="raiseRange" min="${L.minTo}" max="${L.maxTo}" step="${unit}" value="${raiseVal}" aria-label="Raise amount">
-      <input type="number" id="raiseNum" min="${L.minTo}" max="${L.maxTo}" step="${unit}" value="${raiseVal}" aria-label="Raise to"></div>
+    ${L.canRaise ? `<div class="raise"><span class="lbl">${L.isBet ? 'Bet' : 'Raise to'} (type it, or tap − / +)</span>
+      <button data-step="-1" aria-label="Lower">−</button>
+      <input type="number" id="raiseNum" inputmode="numeric" min="${L.minTo}" max="${L.maxTo}" step="${step}" value="${raiseVal}" aria-label="Raise to">
+      <button data-step="1" aria-label="Higher">+</button></div>
       <div class="quick"><button class="small" data-q="${L.minTo}">Min</button><button class="small" data-q="${potRaise(0.5)}">½ pot</button><button class="small" data-q="${potRaise(0.75)}">¾ pot</button><button class="small" data-q="${potRaise(1)}">Pot</button><button class="small" data-q="${L.maxTo}">All in</button>${undoBtn}</div>` : `<div class="quick">${undoBtn}</div>`}
     <div class="kbd">Keys: F fold · C check/call · R bet/raise</div>
   </div>`;
+}
+
+function loanAlerts() {
+  const s = state, meP = s.you >= 0 ? s.seats[s.you] : null;
+  if (!meP || !(s.requests || []).some(r => r.lender === meP.name)) return '';
+  return `<div class="panel" style="border-color:var(--gold)"><b>Loan request:</b> answer it in the Loans box below.</div>`;
+}
+
+function loansPanel() {
+  const s = state;
+  const players = s.seats.map((p, i) => p && { i, name: p.name, stack: p.stack }).filter(Boolean);
+  if (players.length < 2) return '';
+  const opt = (sel, skip) => players.filter(p => p.i !== skip).map(p => `<option value="${p.i}" ${p.i === sel ? 'selected' : ''}>${esc(p.name)} (${fmt(p.stack)})</option>`).join('');
+  const me = s.you;
+  const meP = me >= 0 ? s.seats[me] : null;
+  const canAnswerFor = name => {
+    const seat = s.seats.findIndex(p => p && p.name === name);
+    if (seat === me) return true;
+    const p = s.seats[seat];
+    return amHost() && p && (p.local || !p.connected);
+  };
+  const reqs = (s.requests || []).map(r => {
+    if (canAnswerFor(r.lender)) return `<div class="ask"><b>${esc(r.borrower)}</b> wants to borrow <b>${fmt(r.amount)}</b>${r.lender !== (meP && meP.name) ? ` from ${esc(r.lender)}` : ''}
+      <div class="row" style="margin-top:6px"><button class="small cyan" data-ans="${r.id}:1">Lend it</button><button class="small ghost" data-ans="${r.id}:0">No</button></div></div>`;
+    if (meP && r.borrower === meP.name) return `<div class="ask">Waiting for ${esc(r.lender)} to answer your request for ${fmt(r.amount)} <button class="small ghost" data-ans="${r.id}:0">Cancel</button></div>`;
+    return '';
+  }).join('');
+  const list = (s.loans || []).map((l, i) => {
+    const mine = meP && l.borrower === meP.name;
+    const canPay = isLocal() || mine || amHost();
+    return `<div class="ln"><b>${esc(l.borrower)}</b> owes <b>${esc(l.lender)}</b> ${fmt(l.amount)}
+      ${canPay ? `<div class="row"><input type="number" id="repay${i}" inputmode="numeric" value="${l.amount}" aria-label="Amount to pay back"><button class="small" data-repay="${i}">Pay back</button></div>` : ''}</div>`;
+  }).join('');
+  let form;
+  if (isLocal() || amHost()) {
+    const from = players.find(p => p.i !== me && p.stack > 0) || players[0];
+    const to = players.find(p => p.stack === 0) || players.find(p => p.i !== from.i);
+    form = `<label for="loanFrom">From</label><select id="loanFrom">${opt(from.i)}</select>
+      <label for="loanTo">To</label><select id="loanTo">${opt(to.i)}</select>
+      <div class="row"><input type="number" id="loanAmt" inputmode="numeric" placeholder="Amount" value="${s.settings.startStack}"><button class="small purple" id="lend">Lend</button></div>`;
+  } else if (meP) {
+    form = `<label for="loanFrom">Borrow from</label><select id="loanFrom">${opt(-1, me)}</select>
+      <div class="row"><input type="number" id="loanAmt" inputmode="numeric" placeholder="Amount" value="${s.settings.startStack}"><button class="small purple" id="borrow">Ask</button></div>`;
+  }
+  const broke = meP && meP.stack === 0 && !isLocal();
+  return `<div class="panel loans" ${broke ? 'style="border-color:var(--gold)"' : ''}><h3>${broke ? "You're out of chips: borrow some" : 'Loans'}</h3>${reqs}${list || '<p class="note" style="margin:0">No loans right now.</p>'}${form || ''}
+    <p class="note">Loans happen between hands. Chips go straight to the borrower; pay back any time between hands.</p></div>`;
 }
 
 function myTools() {
@@ -1133,6 +1252,31 @@ function doAction(type) {
   send(m);
 }
 
+function stepRaise(dir) {
+  const L = state && state.turnLegal;
+  if (!L) return;
+  const step = Math.max(state.settings.chips[0].value, state.hand.bbAmt);
+  const cur = Number(($('#raiseNum') || {}).value) || raiseVal || L.minTo;
+  let v = dir > 0 ? Math.floor(cur / step) * step + step : Math.ceil(cur / step) * step - step;
+  v = Math.max(L.minTo, Math.min(L.maxTo, v));
+  raiseVal = v;
+  const inp = $('#raiseNum'); if (inp) inp.value = v;
+  const btn = $('#raiseBtn'); if (btn) btn.textContent = `${L.isBet ? 'Bet' : 'Raise to'} ${fmt(v)}`;
+}
+// Hold − or + to keep changing the amount.
+let holdT = null;
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-step]');
+  if (!b) return;
+  e.preventDefault();
+  const dir = Number(b.dataset.step);
+  stepRaise(dir);
+  let delay = 400;
+  const go = () => { stepRaise(dir); delay = Math.max(60, delay * 0.8); holdT = setTimeout(go, delay); };
+  holdT = setTimeout(go, delay);
+});
+['pointerup', 'pointerleave', 'pointercancel'].forEach(t => document.addEventListener(t, () => { clearTimeout(holdT); holdT = null; }, true));
+
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
@@ -1141,7 +1285,16 @@ document.addEventListener('click', e => {
     if (d.go === 'home') { mode = null; }
     chipDraft = null; screen = d.go; render(); return;
   }
+  if (d.step) return;
   if (d.act) return doAction(d.act);
+  if (d.ans) { const [id, yes] = d.ans.split(':'); return send({ t: 'loanAnswer', id, accept: yes === '1' }); }
+  if (d.repay) {
+    const i = +d.repay, l = state.loans[i];
+    const amt = +($('#repay' + i) || {}).value || l.amount;
+    const seat = state.seats.findIndex(p => p && p.name === l.borrower);
+    delete dirty['repay' + i];
+    return send({ t: 'repay', lender: l.lender, amount: amt, seat });
+  }
   if (d.q) { raiseVal = Number(d.q); render(); return; }
   if (d.pick) {
     const [pot, seat] = d.pick.split(':').map(Number);
@@ -1198,6 +1351,18 @@ document.addEventListener('click', e => {
       break;
     }
     case 'start': send({ t: 'start' }); break;
+    case 'borrow': {
+      const amt = +$('#loanAmt').value;
+      if (!(amt > 0)) return toast('Enter how many chips to borrow.');
+      send({ t: 'loanRequest', seat: +$('#loanFrom').value, amount: amt });
+      delete dirty.loanAmt; break;
+    }
+    case 'lend': {
+      const amt = +$('#loanAmt').value;
+      if (!(amt > 0)) return toast('Enter an amount.');
+      send({ t: 'hostLoan', from: +$('#loanFrom').value, to: +$('#loanTo').value, amount: amt });
+      delete dirty.loanAmt; break;
+    }
     case 'undo': send({ t: 'undo' }); break;
     case 'tglSettings': showSettings = !showSettings; chipDraft = null; dirty = {}; render(); break;
     case 'lvlUp': send({ t: 'level', delta: 1 }); break;
@@ -1231,10 +1396,8 @@ document.addEventListener('input', e => {
   if (screen === 'table' && e.target.id && !/^raise/.test(e.target.id)) dirty[e.target.id] = e.target.value;
   if (['sStack', 'sLevels'].includes(e.target.id) || e.target.dataset.chv !== undefined) updatePreview();
   if (e.target.dataset.chc !== undefined) { e.target.previousElementSibling.style.background = e.target.value; updatePreview(); }
-  if (e.target.id === 'raiseRange' || e.target.id === 'raiseNum') {
+  if (e.target.id === 'raiseNum') {
     raiseVal = Number(e.target.value);
-    const other = e.target.id === 'raiseRange' ? $('#raiseNum') : $('#raiseRange');
-    if (other) other.value = raiseVal;
     const btn = $('#raiseBtn');
     if (btn && state.turnLegal) btn.textContent = `${state.turnLegal.isBet ? 'Bet' : 'Raise to'} ${fmt(Math.min(raiseVal || 0, state.turnLegal.maxTo))}`;
   }

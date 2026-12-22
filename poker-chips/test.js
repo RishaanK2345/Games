@@ -183,6 +183,31 @@ test('flat 10/10 blinds play correctly', () => {
   assert.equal(g.seats[2].stack, 770);
 });
 
+test('loans move chips, block mid hand, and repay', () => {
+  const g = E.newGame();
+  ['A', 'B', 'C'].forEach((n, i) => { g.seats[i] = E.newPlayer(n, 750); });
+  g.seats[2].stack = 0; // C is broke
+  ok(E.loan(g, 0, 2, 200));
+  assert.equal(g.seats[0].stack, 550); assert.equal(g.seats[2].stack, 200);
+  assert.deepEqual(g.loans, [{ lender: 'A', borrower: 'C', amount: 200 }]);
+  ok(E.loan(g, 0, 2, 50));
+  assert.equal(g.loans[0].amount, 250);
+  g.dealer = 2;
+  ok(E.startHand(g));
+  assert.ok(E.loan(g, 1, 2, 10), 'blocked while both are in a hand');
+  ok(E.act(g, 0, 'fold')); ok(E.act(g, 1, 'fold'));
+  const cStack = g.seats[2].stack;
+  ok(E.repay(g, 2, 'A', 100));
+  assert.equal(g.loans[0].amount, 150);
+  assert.equal(g.seats[2].stack, cStack - 100);
+  g.seats[2].stack = 20;
+  assert.ok(E.repay(g, 2, 'A', 100), 'cannot pay back more than you have');
+  g.seats[2].stack = cStack - 100;
+  ok(E.repay(g, 2, 'A', 9999)); // capped at what is owed
+  assert.equal(g.loans.length, 0);
+  assert.equal(g.seats.filter(Boolean).reduce((s, p) => s + p.stack, 0), 1500);
+});
+
 test('random play keeps chip total constant', () => {
   for (let trial = 0; trial < 300; trial++) {
     const n = 2 + (trial % 9);

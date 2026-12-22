@@ -45,10 +45,12 @@ function hostSeat(room) {
 }
 
 function publicState(room, forSeat) {
-  return E.view(room.game, {
+  const v = E.view(room.game, {
     code: room.code, you: forSeat, host: hostSeat(room),
     connected: p => !!(p.ws && p.ws.readyState === 1),
   });
+  v.requests = room.requests || [];
+  return v;
 }
 
 function broadcast(room) {
@@ -159,6 +161,50 @@ function handleInRoom(ws, m) {
       ws.room = null;
       if (isHost) passHost(room);
       send(ws, { t: 'left' });
+      break;
+    }
+    case 'loanRequest': {
+      // Ask another player for chips. They (or the host, if they have no device) accept or decline.
+      const lender = seatArg();
+      if (lender < 0 || lender === me) return 'Pick who to borrow from.';
+      const amount = Math.floor(Number(m.amount));
+      if (!(amount > 0)) return 'Enter an amount.';
+      room.requests = room.requests || [];
+      if (room.requests.length > 20) return 'Too many open requests.';
+      room.requests.push({ id: crypto.randomBytes(4).toString('hex'), lender: g.seats[lender].name, borrower: g.seats[me].name, amount });
+      E.addLog(g, `${g.seats[me].name} asked ${g.seats[lender].name} for a loan of ${amount}`);
+      break;
+    }
+    case 'loanAnswer': {
+      const reqs = room.requests || [];
+      const r = reqs.find(x => x.id === m.id);
+      if (!r) return 'That request is gone.';
+      const lenderSeat = g.seats.findIndex(p => p && p.name === r.lender);
+      const borrowerSeat = g.seats.findIndex(p => p && p.name === r.borrower);
+      const lp = g.seats[lenderSeat];
+      const mine = lenderSeat === me;
+      const hostCanAnswer = isHost && lp && (lp.local || !(lp.ws && lp.ws.readyState === 1));
+      const isBorrower = borrowerSeat === me;
+      if (!mine && !hostCanAnswer && !(isBorrower && !m.accept)) return 'Only the lender can answer that.';
+      if (m.accept) {
+        if (lenderSeat < 0 || borrowerSeat < 0) { room.requests = reqs.filter(x => x !== r); err = 'That player left.'; break; }
+        err = E.loan(g, lenderSeat, borrowerSeat, r.amount);
+        if (err) break;
+      } else {
+        E.addLog(g, isBorrower ? `${r.borrower} cancelled the loan request` : `${r.lender} said no to lending ${r.borrower} ${r.amount}`);
+      }
+      room.requests = reqs.filter(x => x !== r);
+      break;
+    }
+    case 'repay': {
+      const seat = m.seat !== undefined && isHost ? seatArg() : me;
+      if (seat < 0) return 'Empty seat.';
+      err = E.repay(g, seat, String(m.lender || ''), m.amount);
+      break;
+    }
+    case 'hostLoan': {
+      err = hostOnly(); if (err) break;
+      err = E.loan(g, Math.floor(Number(m.from)), Math.floor(Number(m.to)), m.amount);
       break;
     }
     case 'start': err = hostOnly() || E.startHand(g); break;

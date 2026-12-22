@@ -72,6 +72,7 @@ export function newGame(settings = {}) {
     hand: null,
     handNumber: 0,
     history: [],   // undo snapshots for the current hand
+    loans: [],     // { lender, borrower, amount } by player name
     log: [],
   };
 }
@@ -520,6 +521,7 @@ export function view(game, { code = '', you = -1, host = -1, connected = () => t
     pot: h && h.status !== 'done' ? potTotal(g) : 0,
     turnLegal: h && h.toAct >= 0 ? legalActions(g, h.toAct) : null,
     canUndo: g.history.length > 0,
+    loans: g.loans || [],
     seats: g.seats.map(p => p && {
       name: p.name, stack: p.stack, bet: p.bet, committed: p.committed,
       inHand: p.inHand, folded: p.folded, allIn: p.allIn, sittingOut: p.sittingOut,
@@ -527,4 +529,54 @@ export function view(game, { code = '', you = -1, host = -1, connected = () => t
     }),
     log: g.log.slice(-40),
   };
+}
+
+// ---------- loans between players ----------
+
+function busyInHand(game, seat) {
+  const h = game.hand;
+  const p = game.seats[seat];
+  return h && h.status !== 'done' && p.inHand && !p.leaving;
+}
+
+export function debtsOf(game, name) {
+  return (game.loans || []).filter(l => l.borrower === name);
+}
+
+// Lender gives chips to borrower; the debt is recorded until it's paid back.
+export function loan(game, lenderSeat, borrowerSeat, amount) {
+  const lender = game.seats[lenderSeat], borrower = game.seats[borrowerSeat];
+  if (!lender || !borrower || lenderSeat === borrowerSeat) return 'Pick two different players.';
+  const a = Math.floor(Number(amount));
+  if (!Number.isFinite(a) || a <= 0) return 'Enter an amount.';
+  if (busyInHand(game, lenderSeat) || busyInHand(game, borrowerSeat)) return 'Loans happen between hands (or when neither player is in the hand).';
+  if (a > lender.stack) return `${lender.name} only has ${lender.stack}.`;
+  lender.stack -= a;
+  borrower.stack += a;
+  game.loans = game.loans || [];
+  const l = game.loans.find(x => x.lender === lender.name && x.borrower === borrower.name);
+  if (l) l.amount += a; else game.loans.push({ lender: lender.name, borrower: borrower.name, amount: a });
+  game.history = []; // stacks changed outside the hand, so undo can't go back past this
+  addLog(game, `${lender.name} lent ${borrower.name} ${a}`);
+  return null;
+}
+
+export function repay(game, borrowerSeat, lenderName, amount) {
+  const borrower = game.seats[borrowerSeat];
+  const lenderSeat = game.seats.findIndex(p => p && p.name === lenderName);
+  const lender = game.seats[lenderSeat];
+  const l = (game.loans || []).find(x => x.lender === lenderName && borrower && x.borrower === borrower.name);
+  if (!l) return 'No loan to pay back.';
+  if (!lender) return `${lenderName} isn't at the table anymore.`;
+  const a = Math.min(Math.floor(Number(amount)) || l.amount, l.amount);
+  if (a <= 0) return 'Enter an amount.';
+  if (busyInHand(game, borrowerSeat) || busyInHand(game, lenderSeat)) return 'Pay back between hands.';
+  if (a > borrower.stack) return `You only have ${borrower.stack}.`;
+  borrower.stack -= a;
+  lender.stack += a;
+  l.amount -= a;
+  if (l.amount === 0) game.loans = game.loans.filter(x => x !== l);
+  game.history = [];
+  addLog(game, `${borrower.name} paid ${lender.name} back ${a}${l.amount ? ` (still owes ${l.amount})` : ' (all paid)'}`);
+  return null;
 }
