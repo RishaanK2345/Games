@@ -17,8 +17,19 @@ export function wakeServer() {
   if (!SERVER_URL) return;
   try { fetch(SERVER_URL.replace(/^ws/, 'http'), { mode: 'no-cors', cache: 'no-store' }).catch(() => {}); } catch (e) { /* ignore */ }
 }
+/** Can this browser reach the server over plain HTTP? 'ok' = yes, 'blocked' = refused straight away
+    (network filter / blocked site), 'slow' = no answer yet (probably still waking up). */
+export async function probeServer(ms = 12000) {
+  if (!SERVER_URL) return 'blocked';
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try { await fetch(SERVER_URL.replace(/^ws/, 'http'), { mode: 'no-cors', cache: 'no-store', signal: ctl.signal }); return 'ok'; }
+  catch (e) { return ctl.signal.aborted ? 'slow' : 'blocked'; }
+  finally { clearTimeout(t); }
+}
+/** the server answered matchmaking but the live WebSocket never opened (blocked by a filter/firewall) */
+export const isSocketFail = e => !!e && !e.message && (!e.code || (e.code >= 1000 && e.code < 1016));
 /** true for "couldn't reach the server" errors (asleep / waking / network), as opposed to e.g. an old game version */
-export const isNetworkError = e => /fetch|network|load failed|ECONN|timed? ?out|50[234]|socket|offline/i.test(String(e && e.message || e));
+export const isNetworkError = e => isSocketFail(e) || /fetch|network|load failed|ECONN|timed? ?out|50[234]|socket|offline/i.test(String(e && e.message || e));
 
 /** the public game list */
 export async function joinBrowse() {

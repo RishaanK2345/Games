@@ -78,7 +78,7 @@ export class GameRoom extends Room {
     if (this.humans.length >= 6) throw new Error('That room is full');
     const name = cleanName(o && o.name), kt = this.kicked.get(name);
     if (kt && Date.now() - kt < 60000) throw new Error('You were kicked from this room. Try again in a minute.');
-    this.humans.push({ sid: c.sessionId, name, ready: false, host: this.humans.length === 0 });
+    this.humans.push({ sid: c.sessionId, name: this.uniqueName(name), ready: false, host: this.humans.length === 0 });
     this.sendLobby();
   }
   seatWatchers() {   // between rounds, watching admins take any free slot
@@ -109,6 +109,13 @@ export class GameRoom extends Room {
     return out;
   }
   unreadyAll() { for (const h of this.humans) h.ready = false; this.countdown = -1; }
+  /** two players can't share a name: the second 'Wanderer' becomes 'Wanderer 2' */
+  uniqueName(base) {
+    const taken = n => this.humans.some(h => h.name.toLowerCase() === n.toLowerCase());
+    let name = base;
+    for (let i = 2; taken(name); i++) name = base.slice(0, 15 - String(i).length) + ' ' + i;
+    return name;
+  }
   sendLobby() {
     const players = this.slots(), e = players.findIndex(q => q.key === this.settings.entity);
     this.broadcast('lobby', { code: this.code, public: this.settings.public, size: this.settings.size, anomalies: this.settings.anomalies, bots: this.settings.bots,

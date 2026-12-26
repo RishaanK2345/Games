@@ -14,7 +14,8 @@ import { ANOMALIES, pickAnomaly, anomalySetting } from '../../shared/anomalies.j
 import { addSurvivor, updateLastLight, lastLightFrac, mimicLight, createRound, step, bindRound, pickEntity, roundSeed, ventLimits, usableLever, agentById, ENTITY_ID, fmt, angDiff, turnToward, speedOf, isWet, noiseRadius, isDark, blackoutAt, canSee, entitySpeed, usableVent, ventSideOK, canHide, lateRound } from '../../shared/sim.js';
 import * as SIM from '../../shared/sim.js';
 import { BOT_NAMES, botNames as rosterBotNames, cleanName, GAME_VERSION } from '../../shared/roster.js';
-import { SERVER_URL, joinRoom, joinAdmin, joinBrowse, wakeServer, isNetworkError } from './net.js';
+import { roughnessFrom, envMap, makeProps, placeProp, makeShafts, makePuddleReflector, updateReflector, GRADE_GLSL } from './gfx.js';
+import { SERVER_URL, joinRoom, joinAdmin, joinBrowse, wakeServer, isNetworkError, isSocketFail, probeServer } from './net.js';
 import './style.css';
 
 // three r128 addons live on one namespace, like the old <script> build
@@ -100,7 +101,7 @@ function makeWallTex(variant){
   g.fillStyle='#cdbf96'; g.fillRect(0,H-26,W,26); g.fillStyle='rgba(60,45,15,.55)'; g.fillRect(0,H-27,W,2); g.fillStyle='rgba(255,250,220,.25)'; g.fillRect(0,H-24,W,2); g.fillStyle='rgba(40,30,10,.4)'; g.fillRect(0,H-6,W,6);
   for(let i=0;i<30;i++) blob(g,Math.random()*W,H-12,6+Math.random()*14,'rgba(70,55,20,A)',0.3);
   hg.fillStyle='#d4d4d4'; hg.fillRect(0,H-25,W,25); hg.fillStyle='#5a5a5a'; hg.fillRect(0,H-27,W,2);
-  return {map:toTex(c,true), normal:toTex(normalFromHeight(hc,2.5),false)};
+  return {map:toTex(c,true), normal:toTex(normalFromHeight(hc,2.5),false), rough:roughnessFrom(c,{base:0.86,wet:0.5,k:2.4,rows:[{y0:H-26,y1:H-6,r:0.42}]})};   // gloss-painted baseboard, damp stains smoother
 }
 function makeCarpetTex(){
   const S=512, c=mkCanvas(S,S), g=c.getContext('2d'), hc=mkCanvas(S,S), hg=hc.getContext('2d');
@@ -110,7 +111,7 @@ function makeCarpetTex(){
     g.fillStyle=dark?`rgba(55,44,18,${0.3*Math.random()})`:`rgba(190,170,110,${0.2*Math.random()})`; g.fillRect(x,y,1.3,1.3);
     hg.fillStyle=dark?'rgba(30,30,30,.35)':'rgba(225,225,225,.35)'; hg.fillRect(x,y,1.5,1.5); }
   noise(g,S,S,24); noise(hg,S,S,70);
-  return {map:toTex(c,true), normal:toTex(normalFromHeight(hc,3.5),false)};
+  return {map:toTex(c,true), normal:toTex(normalFromHeight(hc,3.5),false), rough:roughnessFrom(c,{base:0.97,wet:0.6,k:2.0})};   // dark damp carpet patches are a bit less matte
 }
 function makeCeilTex(){
   const S=512, T=256, bar=7, c=mkCanvas(S,S), g=c.getContext('2d'), hc=mkCanvas(S,S), hg=hc.getContext('2d');
@@ -128,7 +129,7 @@ function makeCeilTex(){
     g.fillStyle='rgba(255,255,240,.35)'; g.fillRect(k,0,2,S); g.fillRect(0,k,S,2); g.fillStyle='rgba(40,35,20,.4)'; g.fillRect(k+bar-1,0,1,S); g.fillRect(0,k+bar-1,S,1);
     hg.fillStyle='#e6e6e6'; hg.fillRect(k,0,bar,S); hg.fillRect(0,k,S,bar);
   }
-  return {map:toTex(c,true), normal:toTex(normalFromHeight(hc,2),false)};
+  return {map:toTex(c,true), normal:toTex(normalFromHeight(hc,2),false), rough:roughnessFrom(c,{base:0.93,wet:0.7,k:1.5})};
 }
 function makeSuitTex(){
   const S=512, c=mkCanvas(S,S), g=c.getContext('2d'), hc=mkCanvas(S,S), hg=hc.getContext('2d');
@@ -298,11 +299,14 @@ const renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'h
 const camera=new THREE.PerspectiveCamera(74,1,0.05,60); camera.rotation.order='YXZ';
 let composer=null, renderPass=null, bloomPass=null, finalPass=null;
 const POST_OK=()=>!!(THREE.EffectComposer&&THREE.RenderPass&&THREE.ShaderPass&&THREE.UnrealBloomPass&&THREE.CopyShader&&THREE.LuminosityHighPassShader);
-const HI=()=>SET.gfx==='high'&&POST_OK();
+const QUAL={low:0,medium:1,high:2};
+const Q=()=>POST_OK()?(QUAL[SET.gfx]??2):0;   // 0 low (no post), 1 medium (bloom, grade, light shafts), 2 high (+ puddle reflections, metal reflections, more lights)
+const HI=()=>Q()>=1;
 const FINAL_SHADER={
-  uniforms:{tDiffuse:{value:null},time:{value:0},fear:{value:0},insane:{value:0},exposure:{value:0.95}},
+  uniforms:{tDiffuse:{value:null},time:{value:0},fear:{value:0},insane:{value:0},exposure:{value:0.95},role:{value:0}},
   vertexShader:'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader:`uniform sampler2D tDiffuse; uniform float time; uniform float fear; uniform float insane; uniform float exposure; varying vec2 vUv;
+    ${GRADE_GLSL}
     vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
     float rnd(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
     void main(){
@@ -311,7 +315,8 @@ const FINAL_SHADER={
       vec2 d=uv-0.5; float r2=dot(d,d); float ca=0.0012+0.006*fear+0.02*insane;
       vec3 c=vec3(texture2D(tDiffuse,uv+d*ca).r, texture2D(tDiffuse,uv).g, texture2D(tDiffuse,uv-d*ca).b);
       c=aces(c*exposure); c=pow(c,vec3(1.0/2.2));
-      float l=dot(c,vec3(0.299,0.587,0.114)); c=mix(vec3(l),c,0.85-0.6*insane); c*=1.0-0.35*insane; c*=vec3(1.03,1.0,0.87);
+      c=grade(c);
+      float l=dot(c,vec3(0.299,0.587,0.114)); c=mix(vec3(l),c,1.0-0.7*insane); c*=1.0-0.35*insane;
       c*=1.0-smoothstep(0.1,0.65,r2)*0.8;
       c+=(rnd(vUv*vec2(1733.0,977.0)+fract(time*7.13))-0.5)*(0.05+0.18*insane);
       gl_FragColor=vec4(c,1.0);
@@ -319,12 +324,12 @@ const FINAL_SHADER={
 };
 function setupRenderer(){
   if(HI()){
-    renderer.setPixelRatio(Math.min(devicePixelRatio,1.25)); renderer.toneMapping=THREE.NoToneMapping; renderer.outputEncoding=THREE.LinearEncoding;
+    renderer.setPixelRatio(Q()>=2?Math.min(devicePixelRatio,1.25):1); renderer.toneMapping=THREE.NoToneMapping; renderer.outputEncoding=THREE.LinearEncoding;
     if(!composer){
       const rt=new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,format:THREE.RGBAFormat});
       composer=new THREE.EffectComposer(renderer,rt);
       renderPass=new THREE.RenderPass(new THREE.Scene(),camera); composer.addPass(renderPass);
-      bloomPass=new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.65,0.5,1.1); composer.addPass(bloomPass);
+      bloomPass=new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.8,0.6,1.05); composer.addPass(bloomPass);   // only HDR things (panels, eyes, lamps) are bright enough to bloom
       finalPass=new THREE.ShaderPass(FINAL_SHADER); composer.addPass(finalPass);
     }
   } else { renderer.setPixelRatio(1); renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=0.95; renderer.outputEncoding=THREE.sRGBEncoding; }
@@ -338,7 +343,7 @@ function resize(){
 addEventListener('resize',resize); resize();
 function renderFrame(scene,dt,fear,insane){
   placePingDot();
-  if(HI()&&composer){ renderPass.scene=scene; finalPass.uniforms.time.value+=dt; finalPass.uniforms.fear.value=fear||0; finalPass.uniforms.insane.value=insane||0; composer.render(dt); }
+  if(HI()&&composer){ renderPass.scene=scene; finalPass.uniforms.time.value+=dt; finalPass.uniforms.fear.value=fear||0; finalPass.uniforms.insane.value=insane||0; finalPass.uniforms.role.value=(!VIEW&&G&&G.player&&G.player.isMonster)?1:0; composer.render(dt); }   // the Entity sees a colder grade
   else renderer.render(scene,camera);
 }
 
@@ -363,15 +368,16 @@ function stainOverlay(map,ceiling){
 function placeWall(s,H){   // one wall slot at height fraction s.h (0 = sunk into the floor)
   const p=new THREE.Vector3(s.x,H*s.h/2-0.002,s.z), q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),s.r?Math.PI/2:0);
   const m=new THREE.Matrix4().compose(p,q,new THREE.Vector3(1,Math.max(1e-4,s.h),1)); s.im.setMatrixAt(s.i,m); s.im.instanceMatrix.needsUpdate=true;
+  if(s.props) s.props.forEach(placeProp);   // outlets ride on their wall
 }
-function buildScene(map){
+function buildScene(map,vents){
   if(!TEX) TEX=makeTextures();
   const scene=new THREE.Scene(); scene.background=FOG.clone(); scene.fog=new THREE.Fog(FOG,CONFIG.fogFar<20?1:2,CONFIG.fogFar);
   const {N,S}=map, H=CONFIG.wallHeight, T=CONFIG.wallThick, W=N*S;
   const hemi=new THREE.HemisphereLight(srgb(0xe8d39a),srgb(0x4d4120),0.3); scene.add(hemi);
   const m=new THREE.Matrix4(), q=new THREE.Quaternion(), one=new THREE.Vector3(1,1,1), p=new THREE.Vector3(), rot=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.PI/2);
   // walls: 3 wallpaper variants so damage doesn't visibly repeat
-  const wallMats=TEX.walls.map(t=>new THREE.MeshStandardMaterial({map:t.map,normalMap:t.normal,normalScale:new THREE.Vector2(0.7,0.7),roughness:0.86,metalness:0}));
+  const wallMats=TEX.walls.map(t=>new THREE.MeshStandardMaterial({map:t.map,normalMap:t.normal,normalScale:new THREE.Vector2(0.7,0.7),roughnessMap:t.rough,roughness:1,metalness:0}));
   // every wall slot gets an instance (missing walls are scaled to 0) so the WRONG WAY anomaly can raise/lower them
   const segs=[];
   for(let y=0;y<=N;y++) for(let x=0;x<N;x++) segs.push({k:'h',gx:x,gy:y,x:(x+0.5)*S,z:y*S,r:0,on:map.h[y][x]});
@@ -386,8 +392,8 @@ function buildScene(map){
     map.pillars.forEach((pp,k)=>{ p.set(pp.x*S,H/2,pp.y*S); m.compose(p,q,one); pil.setMatrixAt(k,m); }); scene.add(pil);
   }
   // floor + ceiling + baked overlays
-  const cm=TEX.carpet.map.clone(), cn=TEX.carpet.normal.clone(); [cm,cn].forEach(t=>{ t.repeat.set(W/2,W/2); t.needsUpdate=true; });
-  const fl=new THREE.Mesh(new THREE.PlaneGeometry(W,W),new THREE.MeshStandardMaterial({map:cm,normalMap:cn,roughness:1,metalness:0}));
+  const cm=TEX.carpet.map.clone(), cn=TEX.carpet.normal.clone(), cr=TEX.carpet.rough.clone(); [cm,cn,cr].forEach(t=>{ t.repeat.set(W/2,W/2); t.needsUpdate=true; });
+  const fl=new THREE.Mesh(new THREE.PlaneGeometry(W,W),new THREE.MeshStandardMaterial({map:cm,normalMap:cn,roughnessMap:cr,roughness:1,metalness:0}));
   fl.rotation.x=-Math.PI/2; fl.position.set(W/2,0,W/2); scene.add(fl);
   if(map.wet.size){   // glossy soaked patches that catch the light
     if(!PUDDLE_TEX){ const c=mkCanvas(128,128), g=c.getContext('2d'); const gr=g.createRadialGradient(64,64,10,64,64,64); gr.addColorStop(0,'#fff'); gr.addColorStop(0.6,'#bbb'); gr.addColorStop(1,'#000'); g.fillStyle=gr; g.fillRect(0,0,128,128); PUDDLE_TEX=new THREE.CanvasTexture(c); }
@@ -396,8 +402,8 @@ function buildScene(map){
     let k=0; for(const c of map.wet){ p.set((c%N+0.5)*S,0.006,(((c/N)|0)+0.5)*S); m.compose(p,new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),(c*1.7)%6.28),one); wm.setMatrixAt(k++,m); }
     scene.add(wm); }
   const fo=new THREE.Mesh(new THREE.PlaneGeometry(W,W),stainOverlay(map,false)); fo.rotation.x=-Math.PI/2; fo.position.set(W/2,0.004,W/2); scene.add(fo);
-  const tm=TEX.ceil.map.clone(), tn=TEX.ceil.normal.clone(); [tm,tn].forEach(t=>{ t.repeat.set(W/1.2,W/1.2); t.needsUpdate=true; });
-  const ce=new THREE.Mesh(new THREE.PlaneGeometry(W,W),new THREE.MeshStandardMaterial({map:tm,normalMap:tn,roughness:0.93,metalness:0}));
+  const tm=TEX.ceil.map.clone(), tn=TEX.ceil.normal.clone(), tr=TEX.ceil.rough.clone(); [tm,tn,tr].forEach(t=>{ t.repeat.set(W/1.2,W/1.2); t.needsUpdate=true; });
+  const ce=new THREE.Mesh(new THREE.PlaneGeometry(W,W),new THREE.MeshStandardMaterial({map:tm,normalMap:tn,roughnessMap:tr,roughness:1,metalness:0}));
   ce.rotation.x=Math.PI/2; ce.position.set(W/2,H,W/2); scene.add(ce);
   const co=new THREE.Mesh(new THREE.PlaneGeometry(W,W),stainOverlay(map,true)); co.rotation.x=Math.PI/2; co.position.set(W/2,H-0.004,W/2); scene.add(co);
   // fluorescent troffers: metal housing + glowing diffuser (instanced, per-light brightness)
@@ -410,13 +416,17 @@ function buildScene(map){
     p.set(L.x,H-0.068,L.z); m.compose(p,q,one); panels.setMatrixAt(k,m); col.setRGB(1,0.95,0.85).multiplyScalar(L.state==='dead'?0.02:1); panels.setColorAt(k,col); });
   scene.add(frames); scene.add(panels);
   // pooled real lights near the camera (fixed count so shaders never recompile)
-  const pool=[]; for(let k=0;k<(HI()?8:5);k++){ const pl=new THREE.PointLight(srgb(0xfff0cf),0,11,2); pl.position.y=H-0.45; scene.add(pl); pool.push(pl); }
+  const props=makeProps(map,H,T,wallSlots,(vents||[]).map(v=>({x:v.px,z:v.pz}))); scene.add(props);   // outlets, ceiling vents, papers, trash
+  const shafts=Q()>=1?makeShafts(map,H,CONFIG.fogFar):null; if(shafts) scene.add(shafts);   // volumetric light under each panel
+  const refl=Q()>=2?makePuddleReflector(map,CONFIG.fogFar):null; if(refl) scene.add(refl);   // planar reflections in the wet patches
+  if(Q()>=2){ const env=envMap(renderer); [frames.material,...props.children.filter(o=>o.userData.metal).map(o=>o.material)].forEach(mt=>{ mt.envMap=env; mt.envMapIntensity=0.55; mt.needsUpdate=true; }); }   // metal picks up the room
+  const pool=[]; for(let k=0;k<[5,6,8][Q()];k++){ const pl=new THREE.PointLight(srgb(0xfff0cf),0,11,2); pl.position.y=H-0.45; scene.add(pl); pool.push(pl); }
   // dust in the air
   const DN=450, pos=new Float32Array(DN*3); for(let i=0;i<DN;i++){ pos[i*3]=(Math.random()-0.5)*16; pos[i*3+1]=0.2+Math.random()*2.7; pos[i*3+2]=(Math.random()-0.5)*16; }
   const mg=new THREE.BufferGeometry(); mg.setAttribute('position',new THREE.BufferAttribute(pos,3));
   mg.setAttribute('color',new THREE.BufferAttribute(new Float32Array(DN*3).fill(1),3));   // per-speck brightness: dust only shows where there's light
   const motes=new THREE.Points(mg,new THREE.PointsMaterial({color:new THREE.Color(1.4,1.3,1.05),vertexColors:true,size:0.011,transparent:true,opacity:0.32,depthWrite:false,blending:THREE.AdditiveBlending})); motes.frustumCulled=false; scene.add(motes);
-  return {scene,panels,pool,motes,hemi,wallSlots};
+  return {scene,panels,pool,motes,hemi,wallSlots,shafts,refl};
 }
 const _mf=new THREE.Vector3(), _mb=[];
 function updateMotes(motes,cam,dt,t){
@@ -933,7 +943,7 @@ function startGame(code,lob){   // offline round from the local lobby (bots fill
 function beginRound(opts,myPid,net){
   const W=createRound(opts); for(const mj of (opts.mid||[])) addSurvivor(W,mj);   // admins who jumped into this round
   SET.gfx=PREF.gfx; setupRenderer();
-  const world=buildScene(W.map), T=CONFIG.wallThick;
+  const world=buildScene(W.map,W.vents), T=CONFIG.wallThick;
   for(const s of W.survivors){ s.mesh=makeSurvivorMesh(s.id); world.scene.add(s.mesh); }
   const monster=W.monster; monster.walkPhase=0; monster.mesh=makeEntityMesh(); world.scene.add(monster.mesh); if(monster.absent) monster.mesh.visible=false;
   if(W.breaker){ W.breaker.mesh=makeBreakerMesh(W.breaker); world.scene.add(W.breaker.mesh); }
@@ -1093,16 +1103,19 @@ async function openOnlineLobby(code,adminKey,mid){
   PANELS.forEach(x=>$(x).classList.add('hidden')); $('end').classList.add('hidden'); $('lobby').classList.remove('hidden');
   $('lbRoom').textContent=code; $('lbInfo').innerHTML=''; $('lbList').innerHTML=''; $('lbEntLine').textContent=''; $('lbStatus').textContent='Connecting to the server…';
   LOBBY=null; SFX.init();
-  let room; const tok=++JOIN_TOK, t0=performance.now();
+  let room, joinErr; const tok=++JOIN_TOK, t0=performance.now(); let probe=null, probeAt=0, sockFails=0;
   for(;;){   // the free server sleeps when idle: keep retrying while it wakes up instead of failing straight away
     try{ room=await joinRoom(code,{name:playerName(),v:GAME_VERSION,size:SET.size,anomalies:anomalySetting(SET.anomaly),...(adminKey?{admin:adminKey,mid:!!mid}:{})}); break; }
     catch(e){ if(tok!==JOIN_TOK) return;   // they backed out meanwhile
       const waited=(performance.now()-t0)/1000;
+      if(isSocketFail(e)&&++sockFails>=3){ room=null; joinErr=new Error('BLOCKED_WS'); break; }   // matchmaking answered, so the server is awake: the live connection is what's blocked
+      if(isNetworkError(e)&&waited>=15&&probe!=='ok'&&performance.now()-probeAt>10000){ probeAt=performance.now(); probe=await probeServer(); if(tok!==JOIN_TOK) return;
+        if(probe==='blocked'){ room=null; joinErr=new Error('BLOCKED_HTTP'); break; } }
       if(isNetworkError(e)&&waited<90){ wakeServer(); $('lbStatus').textContent=`Waking up the server… ${Math.round(waited)}s (it sleeps when nobody's playing, this can take up to a minute)`; await new Promise(r=>setTimeout(r,3000)); if(tok!==JOIN_TOK) return; continue; }
-      room=null; var joinErr=e; break; } }
+      room=null; joinErr=e; break; } }
   if(!room){ const e=joinErr, msg=String(e&&e.message||e);
     $('lobby').classList.add('hidden'); $('menu').classList.remove('hidden');
-    $('menuNote').textContent=/VERSION/.test(msg)?'The game was updated. Refresh the page to get the new version.':isNetworkError(e)?'Could not reach the game server. Check your internet (some school networks block it) and try again.':'Could not join room '+code+': '+msg.replace(/^.*?:\s*/,'');
+    $('menuNote').textContent=msg==='BLOCKED_HTTP'?'Your network or device is blocking the game server (common on school wifi and school laptops). Try home wifi, a phone hotspot, or a personal laptop.':msg==='BLOCKED_WS'?'The game server is up, but your network or device blocks the live game connection (WebSockets). Common on school wifi and school laptops. Try home wifi, a phone hotspot, or a personal laptop.':/VERSION/.test(msg)?'The game was updated. Refresh the page to get the new version.':isNetworkError(e)?'Could not reach the game server. Check your internet (some school networks block it) and try again.':'Could not join room '+code+': '+msg.replace(/^.*?:\s*/,'');
     return; }
   NET={room,me:room.sessionId};
   room.onMessage('lobby',L=>{ if(!NET||NET.room!==room) return;
@@ -1663,6 +1676,9 @@ function updateLights(dt,cx,cz){
     tmpCol.copy(_tint).multiplyScalar(0.02+0.98*L.level); G.panels.setColorAt(k,tmpCol);
   });
   G.panels.instanceColor.needsUpdate=true;
+  if(G.shafts){ lights.forEach((L,k)=>{ tmpCol.setRGB(L.state==='dead'||G.allDarkT>0?0:L.level,0,0); G.shafts.setColorAt(k,tmpCol); }); G.shafts.instanceColor.needsUpdate=true;
+    const u=G.shafts.material.uniforms; u.time.value+=dt; u.strength.value=0.5*(1-0.85*(G.darkK||0))*(G.lastLight?0:1); }   // shafts follow the flicker; gone in the dark
+  updateReflector(G.refl,camera.position,dt,G.darkK);
   if(zapNear&&Math.random()<dt*Math.min(10,zapNear*2.5)) SFX.zap(0.04+Math.min(0.1,zapNear*0.02));
   if(SFX.hum) SFX.hum.gain.value=0.03+Math.min(0.05,zapNear*0.012)*(Math.random()<0.5?1:0.2);
   G.poolT-=dt;
@@ -1881,67 +1897,6 @@ window.__game={generateMap,bfs,neighbors,CONFIG,get G(){return G;}};
    ===================================================================== */
 if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Object.defineProperties(window,{
   $:{get:()=>$,configurable:true},
-  ADMIN:{get:()=>ADMIN, set:v=>{ADMIN=v;},configurable:true},
-  ADMIN_TYPED:{get:()=>ADMIN_TYPED, set:v=>{ADMIN_TYPED=v;},configurable:true},
-  ANOMALIES:{get:()=>ANOMALIES,configurable:true},
-  BASE_CONFIG:{get:()=>BASE_CONFIG,configurable:true},
-  BOT_NAMES:{get:()=>BOT_NAMES,configurable:true},
-  BOXES:{get:()=>BOXES,configurable:true},
-  BROWSE:{get:()=>BROWSE, set:v=>{BROWSE=v;},configurable:true},
-  CONFIG:{get:()=>CONFIG,configurable:true},
-  CR_ARM:{get:()=>CR_ARM, set:v=>{CR_ARM=v;},configurable:true},
-  CR_FO:{get:()=>CR_FO, set:v=>{CR_FO=v;},configurable:true},
-  CR_NECK:{get:()=>CR_NECK, set:v=>{CR_NECK=v;},configurable:true},
-  CR_SPINE:{get:()=>CR_SPINE, set:v=>{CR_SPINE=v;},configurable:true},
-  CopyShader:{get:()=>CopyShader,configurable:true},
-  ENTITY_ID:{get:()=>ENTITY_ID,configurable:true},
-  EffectComposer:{get:()=>EffectComposer,configurable:true},
-  FINAL_SHADER:{get:()=>FINAL_SHADER,configurable:true},
-  FOG:{get:()=>FOG,configurable:true},
-  FOG_RED:{get:()=>FOG_RED,configurable:true},
-  FPS:{get:()=>FPS,configurable:true},
-  G:{get:()=>G, set:v=>{G=v;},configurable:true},
-  GAME_VERSION:{get:()=>GAME_VERSION,configurable:true},
-  GLOW_TEX:{get:()=>GLOW_TEX, set:v=>{GLOW_TEX=v;},configurable:true},
-  HAZE_TEX:{get:()=>HAZE_TEX, set:v=>{HAZE_TEX=v;},configurable:true},
-  HEMI_GND:{get:()=>HEMI_GND,configurable:true},
-  HEMI_RGND:{get:()=>HEMI_RGND,configurable:true},
-  HEMI_RSKY:{get:()=>HEMI_RSKY,configurable:true},
-  HEMI_SKY:{get:()=>HEMI_SKY,configurable:true},
-  HI:{get:()=>HI,configurable:true},
-  JOIN_TOK:{get:()=>JOIN_TOK, set:v=>{JOIN_TOK=v;},configurable:true},
-  LIGHT_RED:{get:()=>LIGHT_RED,configurable:true},
-  LIGHT_WARM:{get:()=>LIGHT_WARM,configurable:true},
-  LOBBY:{get:()=>LOBBY, set:v=>{LOBBY=v;},configurable:true},
-  LUMP_GEO:{get:()=>LUMP_GEO, set:v=>{LUMP_GEO=v;},configurable:true},
-  LuminosityHighPassShader:{get:()=>LuminosityHighPassShader,configurable:true},
-  MAP:{get:()=>MAP,configurable:true},
-  NET:{get:()=>NET, set:v=>{NET=v;},configurable:true},
-  OFFLINE_ROUNDS:{get:()=>OFFLINE_ROUNDS,configurable:true},
-  PANELS:{get:()=>PANELS,configurable:true},
-  POOL_TEX:{get:()=>POOL_TEX, set:v=>{POOL_TEX=v;},configurable:true},
-  POST_OK:{get:()=>POST_OK,configurable:true},
-  PREF:{get:()=>PREF,configurable:true},
-  PUDDLE_TEX:{get:()=>PUDDLE_TEX, set:v=>{PUDDLE_TEX=v;},configurable:true},
-  ROUND_TIME:{get:()=>ROUND_TIME,configurable:true},
-  RenderPass:{get:()=>RenderPass,configurable:true},
-  SERVER_URL:{get:()=>SERVER_URL,configurable:true},
-  SET:{get:()=>SET,configurable:true},
-  SFX:{get:()=>SFX,configurable:true},
-  SIM:{get:()=>SIM,configurable:true},
-  SM:{get:()=>SM,configurable:true},
-  SMILER_CANVAS:{get:()=>SMILER_CANVAS, set:v=>{SMILER_CANVAS=v;},configurable:true},
-  SMILER_TEX:{get:()=>SMILER_TEX, set:v=>{SMILER_TEX=v;},configurable:true},
-  STEP_LEN:{get:()=>STEP_LEN,configurable:true},
-  ShaderPass:{get:()=>ShaderPass,configurable:true},
-  TEAM_COLORS:{get:()=>TEAM_COLORS,configurable:true},
-  TEX:{get:()=>TEX, set:v=>{TEX=v;},configurable:true},
-  THREE:{get:()=>THREE,configurable:true},
-  TINT_RED:{get:()=>TINT_RED,configurable:true},
-  TINT_WARM:{get:()=>TINT_WARM,configurable:true},
-  UnrealBloomPass:{get:()=>UnrealBloomPass,configurable:true},
-  VIEW:{get:()=>VIEW, set:v=>{VIEW=v;},configurable:true},
-  WATCHER_TEX:{get:()=>WATCHER_TEX, set:v=>{WATCHER_TEX=v;},configurable:true},
   _ce:{get:()=>_ce,configurable:true},
   _cm:{get:()=>_cm,configurable:true},
   _cp:{get:()=>_cp,configurable:true},
@@ -1956,22 +1911,30 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   addFlashRig:{get:()=>addFlashRig,configurable:true},
   addInteractable:{get:()=>addInteractable,configurable:true},
   addSurvivor:{get:()=>addSurvivor,configurable:true},
+  ADMIN:{get:()=>ADMIN, set:v=>{ADMIN=v;},configurable:true},
+  ADMIN_TYPED:{get:()=>ADMIN_TYPED, set:v=>{ADMIN_TYPED=v;},configurable:true},
   adminKeyField:{get:()=>adminKeyField,configurable:true},
+  adminUnlock:{get:()=>adminUnlock,configurable:true},
   agentById:{get:()=>agentById,configurable:true},
   angDiff:{get:()=>angDiff,configurable:true},
   animateEntity:{get:()=>animateEntity,configurable:true},
   animateEntityViewArms:{get:()=>animateEntityViewArms,configurable:true},
   animateSuit:{get:()=>animateSuit,configurable:true},
   animateWalls:{get:()=>animateWalls,configurable:true},
+  ANOMALIES:{get:()=>ANOMALIES,configurable:true},
   anomalySetting:{get:()=>anomalySetting,configurable:true},
   applyFov:{get:()=>applyFov,configurable:true},
   applySnapshot:{get:()=>applySnapshot,configurable:true},
+  BASE_CONFIG:{get:()=>BASE_CONFIG,configurable:true},
   beginRound:{get:()=>beginRound,configurable:true},
   bfs:{get:()=>bfs,configurable:true},
   bindRound:{get:()=>bindRound,configurable:true},
   blackoutAt:{get:()=>blackoutAt,configurable:true},
   blob:{get:()=>blob,configurable:true},
   bloomPass:{get:()=>bloomPass, set:v=>{bloomPass=v;},configurable:true},
+  BOT_NAMES:{get:()=>BOT_NAMES,configurable:true},
+  BOXES:{get:()=>BOXES,configurable:true},
+  BROWSE:{get:()=>BROWSE, set:v=>{BROWSE=v;},configurable:true},
   buildColliders:{get:()=>buildColliders,configurable:true},
   buildScene:{get:()=>buildScene,configurable:true},
   camera:{get:()=>camera,configurable:true},
@@ -1987,6 +1950,12 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   closeViewer:{get:()=>closeViewer,configurable:true},
   collide:{get:()=>collide,configurable:true},
   composer:{get:()=>composer, set:v=>{composer=v;},configurable:true},
+  CONFIG:{get:()=>CONFIG,configurable:true},
+  CopyShader:{get:()=>CopyShader,configurable:true},
+  CR_ARM:{get:()=>CR_ARM, set:v=>{CR_ARM=v;},configurable:true},
+  CR_FO:{get:()=>CR_FO, set:v=>{CR_FO=v;},configurable:true},
+  CR_NECK:{get:()=>CR_NECK, set:v=>{CR_NECK=v;},configurable:true},
+  CR_SPINE:{get:()=>CR_SPINE, set:v=>{CR_SPINE=v;},configurable:true},
   createRound:{get:()=>createRound,configurable:true},
   cycleSpectate:{get:()=>cycleSpectate,configurable:true},
   dist2:{get:()=>dist2,configurable:true},
@@ -2000,20 +1969,39 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   drawVentFX:{get:()=>drawVentFX,configurable:true},
   drawWatcher:{get:()=>drawWatcher,configurable:true},
   edgeTurn:{get:()=>edgeTurn,configurable:true},
+  EffectComposer:{get:()=>EffectComposer,configurable:true},
   endRound:{get:()=>endRound,configurable:true},
+  ENTITY_ID:{get:()=>ENTITY_ID,configurable:true},
   entitySpeed:{get:()=>entitySpeed,configurable:true},
+  envMap:{get:()=>envMap,configurable:true},
   esc:{get:()=>esc,configurable:true},
   feed:{get:()=>feed,configurable:true},
+  FINAL_SHADER:{get:()=>FINAL_SHADER,configurable:true},
   finalPass:{get:()=>finalPass, set:v=>{finalPass=v;},configurable:true},
   fmt:{get:()=>fmt,configurable:true},
+  FOG:{get:()=>FOG,configurable:true},
+  FOG_RED:{get:()=>FOG_RED,configurable:true},
+  FPS:{get:()=>FPS,configurable:true},
   frame:{get:()=>frame,configurable:true},
+  G:{get:()=>G, set:v=>{G=v;},configurable:true},
+  GAME_VERSION:{get:()=>GAME_VERSION,configurable:true},
   generateMap:{get:()=>generateMap,configurable:true},
+  GLOW_TEX:{get:()=>GLOW_TEX, set:v=>{GLOW_TEX=v;},configurable:true},
+  GRADE_GLSL:{get:()=>GRADE_GLSL,configurable:true},
   handleEvent:{get:()=>handleEvent,configurable:true},
   hashSeed:{get:()=>hashSeed,configurable:true},
+  HAZE_TEX:{get:()=>HAZE_TEX, set:v=>{HAZE_TEX=v;},configurable:true},
+  HEMI_GND:{get:()=>HEMI_GND,configurable:true},
+  HEMI_RGND:{get:()=>HEMI_RGND,configurable:true},
+  HEMI_RSKY:{get:()=>HEMI_RSKY,configurable:true},
+  HEMI_SKY:{get:()=>HEMI_SKY,configurable:true},
+  HI:{get:()=>HI,configurable:true},
   initModeButtons:{get:()=>initModeButtons,configurable:true},
   isDark:{get:()=>isDark,configurable:true},
   isNetworkError:{get:()=>isNetworkError,configurable:true},
+  isSocketFail:{get:()=>isSocketFail,configurable:true},
   isWet:{get:()=>isWet,configurable:true},
+  JOIN_TOK:{get:()=>JOIN_TOK, set:v=>{JOIN_TOK=v;},configurable:true},
   joinAdmin:{get:()=>joinAdmin,configurable:true},
   joinBrowse:{get:()=>joinBrowse,configurable:true},
   joinRoom:{get:()=>joinRoom,configurable:true},
@@ -2023,12 +2011,17 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   lateRound:{get:()=>lateRound,configurable:true},
   lathe:{get:()=>lathe,configurable:true},
   leaveGame:{get:()=>leaveGame,configurable:true},
+  LIGHT_RED:{get:()=>LIGHT_RED,configurable:true},
+  LIGHT_WARM:{get:()=>LIGHT_WARM,configurable:true},
+  LOBBY:{get:()=>LOBBY, set:v=>{LOBBY=v;},configurable:true},
   lobbyTick:{get:()=>lobbyTick,configurable:true},
   lobbyTimer:{get:()=>lobbyTimer, set:v=>{lobbyTimer=v;},configurable:true},
   lockByClick:{get:()=>lockByClick, set:v=>{lockByClick=v;},configurable:true},
-  lockPointer:{get:()=>lockPointer,configurable:true},
   locked:{get:()=>locked, set:v=>{locked=v;},configurable:true},
+  lockPointer:{get:()=>lockPointer,configurable:true},
   los:{get:()=>los,configurable:true},
+  LuminosityHighPassShader:{get:()=>LuminosityHighPassShader,configurable:true},
+  LUMP_GEO:{get:()=>LUMP_GEO, set:v=>{LUMP_GEO=v;},configurable:true},
   makeBreakerMesh:{get:()=>makeBreakerMesh,configurable:true},
   makeCarpetTex:{get:()=>makeCarpetTex,configurable:true},
   makeCeilTex:{get:()=>makeCeilTex,configurable:true},
@@ -2037,7 +2030,10 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   makeEntityMesh:{get:()=>makeEntityMesh,configurable:true},
   makeEntityViewArms:{get:()=>makeEntityViewArms,configurable:true},
   makeFlashlights:{get:()=>makeFlashlights,configurable:true},
+  makeProps:{get:()=>makeProps,configurable:true},
+  makePuddleReflector:{get:()=>makePuddleReflector,configurable:true},
   makeRng:{get:()=>makeRng,configurable:true},
+  makeShafts:{get:()=>makeShafts,configurable:true},
   makeSkinTex:{get:()=>makeSkinTex,configurable:true},
   makeSuitTex:{get:()=>makeSuitTex,configurable:true},
   makeSurvivorMesh:{get:()=>makeSurvivorMesh,configurable:true},
@@ -2045,6 +2041,7 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   makeVentMesh:{get:()=>makeVentMesh,configurable:true},
   makeWallTex:{get:()=>makeWallTex,configurable:true},
   makeWatcherMesh:{get:()=>makeWatcherMesh,configurable:true},
+  MAP:{get:()=>MAP,configurable:true},
   mimicLight:{get:()=>mimicLight,configurable:true},
   mkCanvas:{get:()=>mkCanvas,configurable:true},
   mouseIn:{get:()=>mouseIn, set:v=>{mouseIn=v;},configurable:true},
@@ -2052,66 +2049,98 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   nearby:{get:()=>nearby,configurable:true},
   nearestInteractable:{get:()=>nearestInteractable,configurable:true},
   neighbors:{get:()=>neighbors,configurable:true},
+  NET:{get:()=>NET, set:v=>{NET=v;},configurable:true},
   netLeave:{get:()=>netLeave,configurable:true},
   netUpdate:{get:()=>netUpdate,configurable:true},
-  noLock:{get:()=>noLock, set:v=>{noLock=v;},configurable:true},
   noise:{get:()=>noise,configurable:true},
   noiseRadius:{get:()=>noiseRadius,configurable:true},
+  noLock:{get:()=>noLock, set:v=>{noLock=v;},configurable:true},
   normalFromHeight:{get:()=>normalFromHeight,configurable:true},
+  OFFLINE_ROUNDS:{get:()=>OFFLINE_ROUNDS,configurable:true},
   onCaught:{get:()=>onCaught,configurable:true},
   openAdminPanel:{get:()=>openAdminPanel,configurable:true},
+  openBrowse:{get:()=>openBrowse,configurable:true},
   openLobby:{get:()=>openLobby,configurable:true},
+  openOnlineLobby:{get:()=>openOnlineLobby,configurable:true},
   openPanel:{get:()=>openPanel,configurable:true},
   openViewer:{get:()=>openViewer,configurable:true},
   ov:{get:()=>ov,configurable:true},
   ovg:{get:()=>ovg,configurable:true},
   panelReturn:{get:()=>panelReturn, set:v=>{panelReturn=v;},configurable:true},
+  PANELS:{get:()=>PANELS,configurable:true},
   pathFrom:{get:()=>pathFrom,configurable:true},
   pauseGame:{get:()=>pauseGame,configurable:true},
   pickAnomaly:{get:()=>pickAnomaly,configurable:true},
   pickEntity:{get:()=>pickEntity,configurable:true},
   placePingDot:{get:()=>placePingDot,configurable:true},
+  placeProp:{get:()=>placeProp,configurable:true},
   placeWall:{get:()=>placeWall,configurable:true},
   playerName:{get:()=>playerName,configurable:true},
   pointBlocked:{get:()=>pointBlocked,configurable:true},
+  POOL_TEX:{get:()=>POOL_TEX, set:v=>{POOL_TEX=v;},configurable:true},
+  POST_OK:{get:()=>POST_OK,configurable:true},
+  PREF:{get:()=>PREF,configurable:true},
+  probeServer:{get:()=>probeServer,configurable:true},
+  PUDDLE_TEX:{get:()=>PUDDLE_TEX, set:v=>{PUDDLE_TEX=v;},configurable:true},
   pushAction:{get:()=>pushAction,configurable:true},
+  Q:{get:()=>Q,configurable:true},
+  QUAL:{get:()=>QUAL,configurable:true},
   radialTex:{get:()=>radialTex,configurable:true},
   randomSeed:{get:()=>randomSeed,configurable:true},
   renderAbilityPick:{get:()=>renderAbilityPick,configurable:true},
+  renderer:{get:()=>renderer,configurable:true},
   renderFrame:{get:()=>renderFrame,configurable:true},
   renderLobby:{get:()=>renderLobby,configurable:true},
+  RenderPass:{get:()=>RenderPass,configurable:true},
   renderPass:{get:()=>renderPass, set:v=>{renderPass=v;},configurable:true},
-  renderer:{get:()=>renderer,configurable:true},
   resetConfig:{get:()=>resetConfig,configurable:true},
   resize:{get:()=>resize,configurable:true},
   resumeGame:{get:()=>resumeGame,configurable:true},
   rosterBotNames:{get:()=>rosterBotNames,configurable:true},
+  roughnessFrom:{get:()=>roughnessFrom,configurable:true},
+  ROUND_TIME:{get:()=>ROUND_TIME,configurable:true},
   roundSeed:{get:()=>roundSeed,configurable:true},
   runEntityJump:{get:()=>runEntityJump,configurable:true},
   runWatcherJump:{get:()=>runWatcherJump,configurable:true},
   saveSettings:{get:()=>saveSettings,configurable:true},
+  SERVER_URL:{get:()=>SERVER_URL,configurable:true},
+  SET:{get:()=>SET,configurable:true},
   setAnomalies:{get:()=>setAnomalies,configurable:true},
   setBots:{get:()=>setBots,configurable:true},
   setEntity:{get:()=>setEntity,configurable:true},
+  setupRenderer:{get:()=>setupRenderer,configurable:true},
   setViewerModel:{get:()=>setViewerModel,configurable:true},
   setViewerPose:{get:()=>setViewerPose,configurable:true},
   setWorld:{get:()=>setWorld,configurable:true},
-  setupRenderer:{get:()=>setupRenderer,configurable:true},
+  SFX:{get:()=>SFX,configurable:true},
+  ShaderPass:{get:()=>ShaderPass,configurable:true},
   showMsg:{get:()=>showMsg,configurable:true},
   showOnlineLobby:{get:()=>showOnlineLobby,configurable:true},
+  SIM:{get:()=>SIM,configurable:true},
+  SM:{get:()=>SM,configurable:true},
+  SMILER_CANVAS:{get:()=>SMILER_CANVAS, set:v=>{SMILER_CANVAS=v;},configurable:true},
+  SMILER_TEX:{get:()=>SMILER_TEX, set:v=>{SMILER_TEX=v;},configurable:true},
   smilerCanvas:{get:()=>smilerCanvas,configurable:true},
   speedOf:{get:()=>speedOf,configurable:true},
   srgb:{get:()=>srgb,configurable:true},
   stainOverlay:{get:()=>stainOverlay,configurable:true},
   startGame:{get:()=>startGame,configurable:true},
   step:{get:()=>step,configurable:true},
+  STEP_LEN:{get:()=>STEP_LEN,configurable:true},
   survivorControls:{get:()=>survivorControls,configurable:true},
   syncSettingsUI:{get:()=>syncSettingsUI,configurable:true},
+  TEAM_COLORS:{get:()=>TEAM_COLORS,configurable:true},
+  TEX:{get:()=>TEX, set:v=>{TEX=v;},configurable:true},
+  THREE:{get:()=>THREE,configurable:true},
+  THREE_NS:{get:()=>THREE_NS,configurable:true},
+  TINT_RED:{get:()=>TINT_RED,configurable:true},
+  TINT_WARM:{get:()=>TINT_WARM,configurable:true},
   tmpCol:{get:()=>tmpCol,configurable:true},
-  toTex:{get:()=>toTex,configurable:true},
   toggleFlash:{get:()=>toggleFlash,configurable:true},
+  toTex:{get:()=>toTex,configurable:true},
   tryInteract:{get:()=>tryInteract,configurable:true},
   turnToward:{get:()=>turnToward,configurable:true},
+  UnrealBloomPass:{get:()=>UnrealBloomPass,configurable:true},
   update:{get:()=>update,configurable:true},
   updateAtmosphere:{get:()=>updateAtmosphere,configurable:true},
   updateCorpse:{get:()=>updateCorpse,configurable:true},
@@ -2121,14 +2150,17 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   updateMotes:{get:()=>updateMotes,configurable:true},
   updatePhantoms:{get:()=>updatePhantoms,configurable:true},
   updatePlayer:{get:()=>updatePlayer,configurable:true},
+  updateReflector:{get:()=>updateReflector,configurable:true},
   updateSanity:{get:()=>updateSanity,configurable:true},
   updateViewer:{get:()=>updateViewer,configurable:true},
   usableLever:{get:()=>usableLever,configurable:true},
   usableVent:{get:()=>usableVent,configurable:true},
   ventLimits:{get:()=>ventLimits,configurable:true},
   ventSideOK:{get:()=>ventSideOK,configurable:true},
+  VIEW:{get:()=>VIEW, set:v=>{VIEW=v;},configurable:true},
   viewTime:{get:()=>viewTime,configurable:true},
   wakeServer:{get:()=>wakeServer,configurable:true},
+  WATCHER_TEX:{get:()=>WATCHER_TEX, set:v=>{WATCHER_TEX=v;},configurable:true},
   watcherPose:{get:()=>watcherPose,configurable:true},
   catchSurvivor:{get:()=>(...a)=>{ bindRound(G); const r=SIM.DEBUG.catchSurvivor(...a); drainEvents(); return r; },configurable:true},
   toggleMimic:{get:()=>(...a)=>{ bindRound(G); const r=SIM.DEBUG.toggleMimic(...a); drainEvents(); return r; },configurable:true},

@@ -2,9 +2,9 @@
 import { makeRng } from './rng.js';
 
 /** bump this whenever the client and server must match; old tabs get told to refresh */
-export const GAME_VERSION = 40;
+export const GAME_VERSION = 41;
 
-export const BOT_NAMES = ['Marlow', 'Juniper', 'Okafor', 'Vasquez', 'Lindqvist', 'Tamsin', 'Ruiz', 'Hollis', 'Petrova', 'Nakamura', 'Briggs', 'Adeyemi', 'Sato', 'Kowalski', 'Fenwick', 'Delacroix', 'Moreau', 'Achebe', 'Halloran', 'Ivers'];
+export const BOT_NAMES = ['xXSweatyBoiXx', 'MoistNugget', 'DadBod420', 'BigChungus69', 'TouchGrassNever', 'NoScopeNana', 'ToiletGoblin', 'CheetoFingers', 'SirFartsALot', 'MomSaidMyTurn', 'LagIsMyExcuse', 'CrustyDorito', 'SoggyWaffle', 'Ligma_Balls', 'DeezNuts42', 'Unpaid_Intern', 'GrandmasWifi', 'SussyBaka', 'BaldEagle69', 'StinkyPete', 'ShrekIsLove', 'SkillIssue', 'SnaccAttacc', 'UrMomsFavorite', 'BigBallerBrandon', 'HoldMyMilk', 'Tw1nkleT0es', 'CrackedAtNothing', 'FeetPicsNoCap', '2Chainz2Brainz', 'BathWaterSipper', 'ChickenNuggLord', 'Sweaty_Gerald', 'PlsDontShoot', 'WetSocks', 'TaxEvader3000', 'ImOnTheToilet', 'ThiccShrekBack', 'NotTheEntity', 'Kevin'];   // gamer-tag style AI names
 
 /** 5 bot names picked from the room seed, never clashing with the given names */
 export function botNames(seed, taken = []) {
