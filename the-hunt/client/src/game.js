@@ -161,7 +161,12 @@ function makeSkinTex(){
   for(let i=0;i<5000;i++){ const x=Math.random()*S,y=Math.random()*S; g.fillStyle='rgba(15,10,8,.35)'; g.fillRect(x,y,1.2,1.2); hg.fillStyle='rgba(30,30,30,.5)'; hg.fillRect(x,y,1.2,1.2); }
   for(let i=0;i<16;i++){ const x=Math.random()*S,y=Math.random()*S,r=3+Math.random()*10; blob(g,x,y,r*1.8,'rgba(95,30,25,A)',0.6); blob(g,x,y,r*0.6,'rgba(150,120,70,A)',0.5); blob(hg,x,y,r,'rgba(20,20,20,A)',0.8); }
   noise(g,S,S,14,false); noise(hg,S,S,50);
-  return {map:toTex(c,true), normal:toTex(normalFromHeight(hc,4),false)};
+  // wetness: slick patches and runs of fluid (white = wet). Drives the clear coat, and makes those spots glossy
+  const wc=mkCanvas(S,S), wg=wc.getContext('2d'); wg.fillStyle='#1a1a1a'; wg.fillRect(0,0,S,S);
+  for(let i=0;i<26;i++){ const x=Math.random()*S,y=Math.random()*S,r=20+Math.random()*70; for(const [ox,oy] of [[0,0],[S,0],[-S,0],[0,S],[0,-S]]) blob(wg,x+ox,y+oy,r,'rgba(255,255,255,A)',0.55); }
+  for(let i=0;i<40;i++){ const x=Math.random()*S, y=Math.random()*S, len=40+Math.random()*160, w=2+Math.random()*5, gr=wg.createLinearGradient(0,y,0,y+len); gr.addColorStop(0,'rgba(255,255,255,.8)'); gr.addColorStop(1,'rgba(255,255,255,0)'); wg.fillStyle=gr; wg.fillRect(x,y,w,len); wg.beginPath(); wg.arc(x+w/2,y+len*0.85,w*0.9,0,7); wg.fill(); }   // drips running down
+  const rc=mkCanvas(S,S), rg2=rc.getContext('2d'); rg2.filter='invert(1)'; rg2.drawImage(wc,0,0); rg2.filter='none'; rg2.globalCompositeOperation='multiply'; rg2.fillStyle='#d8d8d8'; rg2.fillRect(0,0,S,S);   // wet = smooth
+  return {map:toTex(c,true), normal:toTex(normalFromHeight(hc,4),false), wet:toTex(wc,false), rough:toTex(rc,false)};
 }
 let TEX=null;
 function makeTextures(){ return {walls:[0,1,2].map(makeWallTex), carpet:makeCarpetTex(), ceil:makeCeilTex(), suit:makeSuitTex(), skin:makeSkinTex()}; }
@@ -552,7 +557,8 @@ function drawFlashlights(host){
 function makeEntityMesh(){
   if(!GLOW_TEX){ GLOW_TEX=radialTex('rgba(255,245,215,1)','rgba(255,245,215,0)'); HAZE_TEX=radialTex('rgba(0,0,0,0.9)','rgba(0,0,0,0)'); }
   const root=new THREE.Group();
-  const skin=new THREE.MeshPhysicalMaterial({map:TEX.skin.map,normalMap:TEX.skin.normal,normalScale:new THREE.Vector2(1.3,1.3),roughness:0.58,metalness:0,clearcoat:0.6,clearcoatRoughness:0.35});  // wet necrotic skin
+  const skin=new THREE.MeshPhysicalMaterial({map:TEX.skin.map,normalMap:TEX.skin.normal,normalScale:new THREE.Vector2(1.3,1.3),roughnessMap:TEX.skin.rough,roughness:1,metalness:0,clearcoat:1,clearcoatMap:TEX.skin.wet,clearcoatRoughness:0.12});  // wet necrotic skin: slick patches and drips catch the light
+  if(Q()>=2){ skin.envMap=envMap(renderer); skin.envMapIntensity=0.45; }
   const bone=new THREE.MeshStandardMaterial({color:srgb(0x4b4234),roughness:0.5});
   const inner=new THREE.MeshStandardMaterial({color:srgb(0x2a0707),roughness:0.22});
   const toothM=new THREE.MeshStandardMaterial({color:srgb(0xb0a585),roughness:0.35});
@@ -674,6 +680,16 @@ function animateEntity(m,dt,t){
   if(u.twTarget){ u.twHold-=dt; if(u.twHold<=0) u.twTarget=null; }
   u.tw.y+=((u.twTarget?u.twTarget.y:0)-u.tw.y)*Rh; u.tw.z+=((u.twTarget?u.twTarget.z:0)-u.tw.z)*(1-Math.exp(-18*dt));
   u.head.rotation.x=u.head.baseX+Math.sin(t*1.7)*0.03; u.head.rotation.y=u.track+u.tw.y; u.head.rotation.z=u.tw.z+Math.sin(t*1.1)*0.06;
+  // spasms: sudden hard jerks of the head, a hand's fingers or a shoulder, on top of everything else (never while frozen)
+  if(!m.frozen){ u.spT=(u.spT==null?1:u.spT)-dt;
+    if(u.spT<=0){ u.spT=(m.moving?1.4:0.6)+Math.random()*(m.moving?2.6:1.8);
+      const k=Math.random(); u.sp={part:k<0.45?'head':k<0.8?'hand':'shoulder', side:Math.random()<0.5?0:1, ax:(Math.random()-0.5)*0.9, az:(Math.random()<0.5?-1:1)*(0.35+Math.random()*0.5), t:0, dur:0.07+Math.random()*0.1, n:Math.random()<0.35?3:1}; }
+    if(u.sp){ const S2=u.sp; S2.t+=dt; const q=S2.t/S2.dur;
+      if(q>=1){ if(--S2.n>0){ S2.t=0; S2.ax*=-0.7; S2.az*=-0.7; } else u.sp=null; }
+      else { const e=Math.sin(Math.min(1,q)*Math.PI);   // snap out and straight back
+        if(S2.part==='head'){ u.head.rotation.x+=S2.ax*0.5*e; u.head.rotation.z+=S2.az*e; }
+        else if(S2.part==='hand'){ const A=u.arms[S2.side]; if(A) A.fingers.forEach((F,i)=>{ F.a.pv.rotation.x+=(0.5+i*0.15)*e*Math.sign(S2.az); F.b.pv.rotation.x+=0.6*e; }); }
+        else { const A=u.arms[S2.side]; if(A) A.up.pv.rotation.z+=S2.az*0.6*e; } } } }
   // jaw: slack at rest, gaping while hunting, open-then-snap on a bite
   let jt=m.frozen?0.02:hunt?0.5+Math.sin(t*5)*0.12:0.1+Math.sin(t*1.2)*0.05; if(atk&&atk.type==='bite') jt=atk.q<0.5?0.95:0.0;
   SM(u.jaw.rotation,'x',-jt,atk?Rh:R);
