@@ -450,17 +450,28 @@ function updateMotes(motes,cam,dt,t){
 function radialTex(inner,outer){ const c=document.createElement('canvas'); c.width=c.height=64; const g=c.getContext('2d'); const gr=g.createRadialGradient(32,32,0,32,32,32); gr.addColorStop(0,inner); gr.addColorStop(1,outer); g.fillStyle=gr; g.fillRect(0,0,64,64); return new THREE.CanvasTexture(c); }
 let GLOW_TEX=null, HAZE_TEX=null;
 /* THE WATCHER: too tall, gaunt, head lolled to the side, a grin from ear to ear. Faces -z like everyone else. */
-let WATCHER_TEX=null;
+let WATCHER_TEX=null, WATCHER_NRM=null, WATCHER_RGH=null;
 function makeWatcherMesh(){
   if(!WATCHER_TEX){ const tc=document.createElement('canvas'); tc.width=tc.height=512; const g=tc.getContext('2d'); g.fillStyle='#8d846f'; g.fillRect(0,0,512,512);
+    const hc=mkCanvas(512,512), hg=hc.getContext('2d'); hg.fillStyle='#808080'; hg.fillRect(0,0,512,512);   // height: veins, wrinkles, pores, sores
     let sd=7; const rnd=()=>{ sd=(sd*16807)%2147483647; return sd/2147483647; };
-    for(let k=0;k<260;k++){ const x=rnd()*512,y=rnd()*512,r=6+rnd()*46,a=0.05+rnd()*0.12; g.fillStyle=rnd()<0.6?`rgba(70,52,34,${a})`:`rgba(150,120,120,${a})`; g.beginPath(); g.ellipse(x,y,r,r*(0.4+rnd()),rnd()*3,0,7); g.fill(); }
-    g.lineWidth=1.3; for(let k=0;k<60;k++){ let x=rnd()*512,y=rnd()*512; g.strokeStyle=`rgba(60,55,80,${0.15+rnd()*0.2})`; g.beginPath(); g.moveTo(x,y); for(let q=0;q<9;q++){ x+=(rnd()-0.5)*26; y+=rnd()*22; g.lineTo(x,y); } g.stroke(); }
+    for(let k=0;k<260;k++){ const x=rnd()*512,y=rnd()*512,r=6+rnd()*46,a=0.05+rnd()*0.12; g.fillStyle=rnd()<0.6?`rgba(70,52,34,${a})`:`rgba(150,120,120,${a})`; g.beginPath(); g.ellipse(x,y,r,r*(0.75+rnd()*0.4),rnd()*3,0,7); g.fill(); }
+    g.lineWidth=1.3; hg.lineCap='round'; for(let k=0;k<34;k++){ let x=rnd()*512,y=rnd()*512, ang=rnd()*6.28; const pts=[[x,y]]; for(let q=0;q<6;q++){ ang+=(rnd()-0.5)*1.4; x+=Math.cos(ang)*14; y+=Math.sin(ang)*14; pts.push([x,y]); }
+      g.strokeStyle=`rgba(70,75,105,${0.12+rnd()*0.12})`; g.lineWidth=2.2; g.beginPath(); pts.forEach(([a,b],i)=>i?g.lineTo(a,b):g.moveTo(a,b)); g.stroke();
+      hg.strokeStyle='rgba(200,200,200,.45)'; hg.lineWidth=3.2; hg.beginPath(); pts.forEach(([a,b],i)=>i?hg.lineTo(a,b):hg.moveTo(a,b)); hg.stroke(); }   // veins stand up off the skin
+    hg.strokeStyle='rgba(40,40,40,.5)'; hg.lineWidth=2; for(let k=0;k<70;k++){ const x=rnd()*512,y=rnd()*512,w=14+rnd()*30; hg.beginPath(); hg.moveTo(x,y); hg.quadraticCurveTo(x+w/2,y+(rnd()-0.5)*6,x+w,y+(rnd()-0.5)*4); hg.stroke(); g.strokeStyle='rgba(60,40,32,.16)'; g.lineWidth=1.2; g.beginPath(); g.moveTo(x,y); g.quadraticCurveTo(x+w/2,y,x+w,y); g.stroke(); }   // short creases that wrap around the limbs
+    for(let k=0;k<16;k++){ const x=rnd()*512,y=rnd()*512,rr=18+rnd()*40; const gr=g.createRadialGradient(x,y,0,x,y,rr); gr.addColorStop(0,'rgba(85,55,95,.28)'); gr.addColorStop(0.6,'rgba(110,95,60,.14)'); gr.addColorStop(1,'rgba(110,95,60,0)'); g.fillStyle=gr; g.fillRect(x-rr,y-rr,rr*2,rr*2); }   // old bruises
+    for(let k=0;k<2500;k++){ const x=rnd()*512,y=rnd()*512; hg.fillStyle='rgba(30,30,30,.35)'; hg.beginPath(); hg.arc(x,y,1.1,0,7); hg.fill(); }   // pores
+    for(let k=0;k<11;k++){ const x=rnd()*512,y=rnd()*512,rr=8+rnd()*12; const gr=g.createRadialGradient(x,y,0,x,y,rr*1.6); gr.addColorStop(0,'rgba(90,25,20,.75)'); gr.addColorStop(0.5,'rgba(120,60,45,.35)'); gr.addColorStop(1,'rgba(120,60,45,0)'); g.fillStyle=gr; g.beginPath(); g.arc(x,y,rr*1.6,0,7); g.fill();
+      const hr=hg.createRadialGradient(x,y,0,x,y,rr*1.6); hr.addColorStop(0,'#2a2a2a'); hr.addColorStop(0.45,'#c8c8c8'); hr.addColorStop(1,'rgba(128,128,128,0)'); hg.fillStyle=hr; hg.beginPath(); hg.arc(x,y,rr*1.6,0,7); hg.fill(); }   // raw sores: raised rim, sunken middle
     for(let k=0;k<4000;k++){ g.fillStyle=`rgba(0,0,0,${rnd()*0.08})`; g.fillRect(rnd()*512,rnd()*512,2,2); }
-    WATCHER_TEX=new THREE.CanvasTexture(tc); WATCHER_TEX.wrapS=WATCHER_TEX.wrapT=THREE.RepeatWrapping; WATCHER_TEX.repeat.set(2,2); if('encoding' in WATCHER_TEX) WATCHER_TEX.encoding=THREE.sRGBEncoding; }
-  const skin=new THREE.MeshStandardMaterial({map:WATCHER_TEX,roughness:0.88}), hole=new THREE.MeshBasicMaterial({color:0x020101}), stain=new THREE.MeshStandardMaterial({color:srgb(0x1c120a),roughness:0.6});
+    WATCHER_TEX=new THREE.CanvasTexture(tc); WATCHER_TEX.wrapS=WATCHER_TEX.wrapT=THREE.RepeatWrapping; WATCHER_TEX.repeat.set(2,2); if('encoding' in WATCHER_TEX) WATCHER_TEX.encoding=THREE.sRGBEncoding;
+    WATCHER_NRM=toTex(normalFromHeight(hc,2),false,[2,2]); WATCHER_RGH=roughnessFrom(tc,{base:0.82,wet:0.3,k:3}); WATCHER_RGH.repeat.set(2,2); }   // sores and veins read wet, the rest dry and waxy
+  const skin=new THREE.MeshStandardMaterial({map:WATCHER_TEX,normalMap:WATCHER_NRM,normalScale:new THREE.Vector2(1.1,1.1),roughnessMap:WATCHER_RGH,roughness:1}), hole=new THREE.MeshBasicMaterial({color:0x020101}), stain=new THREE.MeshStandardMaterial({color:srgb(0x1c120a),roughness:0.6});
   const tooth=new THREE.MeshStandardMaterial({color:srgb(0xd8cfae),roughness:0.5}), glint=new THREE.MeshBasicMaterial({color:0xfff4d0,fog:false});
-  const cap=(r,l)=>{ const pts=[]; for(let i=0;i<=6;i++){ const a=-Math.PI/2+i/6*Math.PI/2; pts.push([Math.cos(a)*r,-l/2+Math.sin(a)*r]); } for(let i=0;i<=6;i++){ const a=i/6*Math.PI/2; pts.push([Math.cos(a)*r,l/2+Math.sin(a)*r]); } return lathe(pts,10); };
+  const cap=(r,l)=>{ const pts=[]; for(let i=0;i<=6;i++){ const a=-Math.PI/2+i/6*Math.PI/2; pts.push([Math.cos(a)*r,-l/2+Math.sin(a)*r]); } for(let i=0;i<=6;i++){ const a=i/6*Math.PI/2; pts.push([Math.cos(a)*r,l/2+Math.sin(a)*r]); }
+    const geo=lathe(pts,10), uv=geo.attributes.uv, arc=[0]; for(let j=1;j<pts.length;j++) arc.push(arc[j-1]+Math.hypot(pts[j][0]-pts[j-1][0],pts[j][1]-pts[j-1][1]));
+    for(let i=0;i<uv.count;i++){ const j=i%pts.length; uv.setXY(i,uv.getX(i)*2*Math.PI*r/0.55,arc[j]/0.55); } return geo; };   // skin texture spaced by real distance, so the long middle of a limb isn't stretched into streaks
   const lumpy=(geo,amt,seed)=>{ const q=geo.attributes.position; for(let k=0;k<q.count;k++){ const x=q.getX(k),y=q.getY(k),z=q.getZ(k), n=Math.sin(x*41+seed)*Math.sin(y*37+seed*2)*Math.sin(z*29+seed*3); q.setXYZ(k,x*(1+n*amt),y*(1+n*amt*0.5),z*(1+n*amt)); } geo.computeVertexNormals(); return geo; };
   const ball=r=>new THREE.SphereGeometry(r,10,8);
   const part=(par,geo,x,y,z,rx=0,rz=0,m=skin)=>{ const o=new THREE.Mesh(geo,m); o.position.set(x,y,z); o.rotation.set(rx,0,rz); o.castShadow=true; par.add(o); return o; };
@@ -2160,6 +2171,8 @@ if(import.meta.env.DEV||new URLSearchParams(location.search).has('debug')) Objec
   VIEW:{get:()=>VIEW, set:v=>{VIEW=v;},configurable:true},
   viewTime:{get:()=>viewTime,configurable:true},
   wakeServer:{get:()=>wakeServer,configurable:true},
+  WATCHER_NRM:{get:()=>WATCHER_NRM, set:v=>{WATCHER_NRM=v;},configurable:true},
+  WATCHER_RGH:{get:()=>WATCHER_RGH, set:v=>{WATCHER_RGH=v;},configurable:true},
   WATCHER_TEX:{get:()=>WATCHER_TEX, set:v=>{WATCHER_TEX=v;},configurable:true},
   watcherPose:{get:()=>watcherPose,configurable:true},
   catchSurvivor:{get:()=>(...a)=>{ bindRound(G); const r=SIM.DEBUG.catchSurvivor(...a); drainEvents(); return r; },configurable:true},
