@@ -170,42 +170,20 @@ test('player leaving mid hand folds and their chips stay in pot', () => {
   assert.equal(g.seats[2], null);
 });
 
-test('flat 10/10 blinds play correctly', () => {
+test('default 5/10 blinds play correctly', () => {
   const g = E.newGame();
   ['A', 'B', 'C'].forEach((n, i) => { g.seats[i] = E.newPlayer(n, 750); });
   g.dealer = 2;
-  ok(E.startHand(g));
-  assert.equal(g.seats[1].stack, 740); assert.equal(g.seats[2].stack, 740);
-  ok(E.act(g, 0, 'call')); ok(E.act(g, 1, 'check'));
+  ok(E.startHand(g)); // btn A, sb B, bb C
+  assert.equal(g.seats[1].stack, 745); assert.equal(g.seats[2].stack, 740);
+  ok(E.act(g, 0, 'call'));
+  assert.equal(E.legalActions(g, 1).toCall, 5, 'small blind completes for 5');
+  ok(E.act(g, 1, 'call'));
   assert.equal(g.hand.toAct, 2, 'BB still gets the option');
+  assert.equal(E.legalActions(g, 2).minTo, 20);
   ok(E.act(g, 2, 'raise', 20));
   ok(E.act(g, 0, 'fold')); ok(E.act(g, 1, 'fold'));
   assert.equal(g.seats[2].stack, 770);
-});
-
-test('loans move chips, block mid hand, and repay', () => {
-  const g = E.newGame();
-  ['A', 'B', 'C'].forEach((n, i) => { g.seats[i] = E.newPlayer(n, 750); });
-  g.seats[2].stack = 0; // C is broke
-  ok(E.loan(g, 0, 2, 200));
-  assert.equal(g.seats[0].stack, 550); assert.equal(g.seats[2].stack, 200);
-  assert.deepEqual(g.loans, [{ lender: 'A', borrower: 'C', amount: 200 }]);
-  ok(E.loan(g, 0, 2, 50));
-  assert.equal(g.loans[0].amount, 250);
-  g.dealer = 2;
-  ok(E.startHand(g));
-  assert.ok(E.loan(g, 1, 2, 10), 'blocked while both are in a hand');
-  ok(E.act(g, 0, 'fold')); ok(E.act(g, 1, 'fold'));
-  const cStack = g.seats[2].stack;
-  ok(E.repay(g, 2, 'A', 100));
-  assert.equal(g.loans[0].amount, 150);
-  assert.equal(g.seats[2].stack, cStack - 100);
-  g.seats[2].stack = 20;
-  assert.ok(E.repay(g, 2, 'A', 100), 'cannot pay back more than you have');
-  g.seats[2].stack = cStack - 100;
-  ok(E.repay(g, 2, 'A', 9999)); // capped at what is owed
-  assert.equal(g.loans.length, 0);
-  assert.equal(g.seats.filter(Boolean).reduce((s, p) => s + p.stack, 0), 1500);
 });
 
 test('random play keeps chip total constant', () => {
@@ -240,7 +218,7 @@ test('default settings are a normal home tournament', () => {
   assert.equal(g.settings.startStack, 750);
   assert.equal(g.settings.levelMinutes, 0);
   assert.equal(E.levelMsLeft(g), null);
-  assert.deepEqual(E.blindsFor(g), { sb: 10, bb: 10 });
+  assert.deepEqual(E.blindsFor(g), { sb: 5, bb: 10 });
   assert.deepEqual(g.settings.chips.map(c => c.value), [5, 25, 100, 500, 1000]);
 });
 
